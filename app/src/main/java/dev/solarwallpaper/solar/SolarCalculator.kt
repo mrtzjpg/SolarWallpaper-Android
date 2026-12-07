@@ -242,7 +242,6 @@ object SolarCalculator {
                         day.solarMidnightMinutes to 0.75
                     )
                 } else {
-                    // Fallback für Polartag / Polarnacht
                     listOf(
                         wrapMinutes(day.solarNoonMinutes - 360.0) to 0.00,
                         day.solarNoonMinutes to 0.25,

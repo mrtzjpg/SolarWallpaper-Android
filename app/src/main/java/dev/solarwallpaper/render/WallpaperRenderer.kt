@@ -15,9 +15,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Gemeinsamer Renderer für sowohl den Live-Wallpaper-Service als auch die 24h-Vorschau in der App.
- * Unterstützt Center-Crop-Zeichnung mit Parallax und sanftem Alpha-Crossfade sowie eine
- * integrierte prozedurale Himmels-/Berglandschaft als Fallback ohne Bilderordner.
+ * Thread-sicherer Renderer für sowohl den Live-Wallpaper-Service als auch die 24h-Vorschau.
  */
 object WallpaperRenderer {
 
@@ -60,7 +58,6 @@ object WallpaperRenderer {
         if (bw <= 0f || bh <= 0f || vw <= 0f || vh <= 0f) return
 
         val baseScale = maxOf(vw / bw, vh / bh)
-        // Bei aktiviertem Parallax leicht hineinzoomen, falls das Bild im Hochformat kaum horizontalen Überhang hat
         val scale = if (parallaxEnabled) {
             val minWidthForParallax = vw * 1.12f
             maxOf(baseScale, minWidthForParallax / bw)
@@ -83,10 +80,6 @@ object WallpaperRenderer {
         canvas.drawBitmap(bitmap, matrix, paint)
     }
 
-    /**
-     * Prozedurale Berglandschaft, die sich fließend an den berechneten Sonnenhöhenwinkel anpasst.
-     * Wird automatisch genutzt, solange kein eigener Bilderordner gewählt wurde.
-     */
     fun drawProceduralSolarScene(
         canvas: Canvas,
         width: Int,
@@ -101,7 +94,6 @@ object WallpaperRenderer {
 
         val palette = interpolatePalette(elev)
 
-        // 1. Himmel-Gradient
         val skyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, 0f, h * 0.85f,
@@ -112,13 +104,11 @@ object WallpaperRenderer {
         }
         canvas.drawRect(0f, 0f, w, h, skyPaint)
 
-        // 2. Sterne bei Nacht & Dämmerung
         val starVisibility = ((-elev - 1.5f) / 14f).coerceIn(0f, 1f)
         if (starVisibility > 0.02f) {
             drawStars(canvas, w, h, starVisibility)
         }
 
-        // 3. Sonne oder Mond
         val dayProgress = computeSunArcProgress(snapshot)
         val horizonY = h * 0.72f
         val arcHeight = h * 0.52f
@@ -174,7 +164,6 @@ object WallpaperRenderer {
             canvas.drawCircle(moonX, moonY, moonRadius, moonPaint)
         }
 
-        // 4. Drei gestaffelte Bergketten mit Parallax
         drawMountainLayer(
             canvas = canvas,
             width = w,
@@ -223,7 +212,6 @@ object WallpaperRenderer {
     private fun drawStars(canvas: Canvas, w: Float, h: Float, visibility: Float) {
         val starPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         for (i in 0 until 75) {
-            // Deterministische Verteilung
             val rx = ((i * 73856093) xor (i * 19349663)).and(0x7FFF) / 32767f
             val ry = ((i * 83492791) xor (i * 297121507)).and(0x7FFF) / 32767f
             val size = 1.0f + (i % 3) * 0.75f
@@ -278,7 +266,6 @@ object WallpaperRenderer {
     )
 
     private val keyframes = listOf(
-        // Tiefe Nacht
         SkyPalette(
             elevationAnchor = -18f,
             skyTop = 0xFF070B1A.toInt(),
@@ -288,7 +275,6 @@ object WallpaperRenderer {
             mountainMid = 0xFF0D1426.toInt(),
             mountainNear = 0xFF080C18.toInt()
         ),
-        // Blaue Stunde
         SkyPalette(
             elevationAnchor = -6f,
             skyTop = 0xFF121D42.toInt(),
@@ -298,7 +284,6 @@ object WallpaperRenderer {
             mountainMid = 0xFF232242.toInt(),
             mountainNear = 0xFF131429.toInt()
         ),
-        // Sonnenauf-/untergang
         SkyPalette(
             elevationAnchor = 0f,
             skyTop = 0xFF2B4170.toInt(),
@@ -308,7 +293,6 @@ object WallpaperRenderer {
             mountainMid = 0xFF423152.toInt(),
             mountainNear = 0xFF231B33.toInt()
         ),
-        // Goldene Stunde
         SkyPalette(
             elevationAnchor = 8f,
             skyTop = 0xFF2E6BA8.toInt(),
@@ -318,7 +302,6 @@ object WallpaperRenderer {
             mountainMid = 0xFF475770.toInt(),
             mountainNear = 0xFF29354A.toInt()
         ),
-        // Tag / Mittag
         SkyPalette(
             elevationAnchor = 35f,
             skyTop = 0xFF1D64B5.toInt(),

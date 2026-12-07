@@ -1,21 +1,18 @@
-# SolarWallpaper (Android Live Wallpaper)
+# SolarWallpaper (Android Live Wallpaper – v1.1.0)
 
-Ein akkuschonendes, 100 % offline arbeitendes Android-Live-Wallpaper in Kotlin + Jetpack Compose, das deine eigenen Bilderserien (z. B. klassische macOS-Wallpaper wie *Mojave*, *Catalina* oder *Big Sur* oder eigene 4-Phasen-Fotos) exakt nach Sonnenaufgang, Sonnenstand und Sonnenuntergang mit sanftem Crossfade überblendet.
+Ein akkuschonendes, offline arbeitendes Android-Live-Wallpaper in Kotlin + Jetpack Compose, das deine eigenen Bilderserien (z. B. macOS-Wallpaper wie *Mojave*, *Catalina*, *Big Sur* oder eigene 4-Phasen-Fotos) exakt nach Sonnenaufgang, Sonnenstand und Sonnenuntergang mit sanftem Crossfade überblendet – inklusive automatischer Standortanpassung auf Reisen.
 
 ## Features
 - **100 % Offline-Sonnenstandsberechnung (NOAA):** Berechnet Sonnenaufgang, Sonnenhöchststand, Sonnenuntergang, bürgerliche Dämmerung und Sonnenhöhenwinkel lokal aus Datum und Koordinaten – ganz ohne Internet oder API-Key.
-- **Dynamische Jahreszeiten-Anpassung:** Dehnt und staucht die Bilderserie automatisch anhand der realen Tageslänge. Zwei Modi wählbar: *Ausgewogen (4 Anker)* und *Tageslicht-Fokus (ideal für 16er-macOS-Serien)*.
-- **Ordner-Import ohne Speicher-Berechtigungen (SAF):** Wähle einfach einen beliebigen Ordner mit JPG-, PNG- oder WebP-Dateien. Natürliche Nummernsortierung stellt sicher, dass `bild_2.jpg` vor `bild_10.jpg` landet.
-- **Sanftes Crossfade + Parallax:** Hermite-Smoothstep-Überblendung mit einstellbarer Übergangsbreite (0–100 %), Startbild-Offset und optionalem Homescreen-Parallax.
-- **24h-Vorschau-Slider & Zeitraffer:** Teste den kompletten Tagesverlauf inklusive exakter Sonnenzeiten direkt in der App – inklusive integriertem prozeduralem Berg-/Himmel-Wallpaper als Fallback, falls noch kein Ordner gewählt wurde.
-- **Akkuschonend:** Zeichnet im Hintergrund nicht permanent neu, sondern nur beim Einschalten/Entsperren, beim Homescreen-Scrollen (Parallax) und einmal pro Minute bei sichtbarem Startbildschirm.
+- **Vollautomatische Reise-Anpassung (NEU in v1.1.0):** Ein stromsparender `WorkManager`-Job prüft im gewählten Intervall (6 / 12 / 24 Stunden) sowie sofort bei einem Zeitzonenwechsel den groben Standort (Fused/Netzwerk-Provider) und aktualisiert die Koordinaten automatisch ab 20 km Ortsveränderung.
+- **Dynamische Jahreszeiten-Anpassung:** Dehnt und staucht die Bilderserie automatisch anhand der realen Tageslänge (*Ausgewogen* oder *Tageslicht-Fokus für 16er-macOS-Serien*).
+- **Ordner-Import ohne Speicher-Rechte (SAF):** Beliebiger Ordner mit JPG-, PNG- oder WebP-Dateien, natürliche Sortierung (`bild_2.jpg` vor `bild_10.jpg`) und EXIF-Drehung.
+- **Sanftes Crossfade + Parallax + 24h-Vorschau-Slider:** Hermite-Smoothstep-Übergänge, Startbild-Offset und integrierte prozedurale Berglandschaft als Fallback.
 
-## Fertige APK automatisch über GitHub Actions bauen (ohne Android Studio)
-1. Entpacke dieses Projekt-ZIP.
-2. Erstelle auf GitHub ein neues Repository (kann gerne **Private** sein) und lade alle Dateien hoch – wichtig ist, dass der Ordner `.github/workflows/build-apk.yml` mit hochgeladen wird.
-3. Öffne im Repository den Reiter **Actions** → der Workflow **Android APK Build** startet automatisch (oder lässt sich über **Run workflow** manuell auslösen).
-4. Nach ca. 2 Minuten findest du ganz unten im Workflow-Durchlauf unter **Artifacts** die Datei **`SolarWallpaper-APK`** (`SolarWallpaper-debug.apk`).
-5. Lade die APK aufs Android-Handy herunter und installiere sie (ggf. „Installation aus unbekannten Quellen“ für den Browser/Dateimanager erlauben).
+## Fertige APK automatisch über GitHub Actions bauen
+1. ZIP entpacken und den Inhalt des Ordners `SolarWallpaper/` ins GitHub-Repository hochladen (inkl. `.github/workflows/build-apk.yml`).
+2. Im Tab **Actions** den Durchlauf **Android APK Build** abwarten (~2 Minuten).
+3. In der **Summary** ganz unten unter **Artifacts** die Datei **`SolarWallpaper-APK`** herunterladen und installieren (ein Update über v1.0.0 funktioniert direkt ohne Deinstallation).
 
-## Lokaler Build (optional mit Android Studio)
-Projektordner in Android Studio (Ladybug oder neuer, JDK 17) öffnen → **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
+## Hinweis zur Reise-Automatik unter Android 11+
+Wenn du in der App den Schalter **„Automatisch auf Reisen anpassen“** aktivierst, führt Android dich zweistufig durch die Standortfreigabe: zuerst grober Standort bei Nutzung, danach öffnet sich die Android-Einstellung für **„Immer zulassen“**. Danach läuft alles vollautomatisch im Hintergrund.

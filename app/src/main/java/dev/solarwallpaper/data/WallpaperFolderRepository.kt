@@ -60,10 +60,6 @@ object WallpaperFolderRepository {
         }
     }
 
-    /**
-     * Lädt ein Bild speicherschonend mittels inSampleSize passend zur Zielauflösung
-     * und berücksichtigt ggf. die EXIF-Drehung.
-     */
     fun decodeSampledBitmap(
         context: Context,
         uri: Uri,

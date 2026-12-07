@@ -2,6 +2,7 @@ package dev.solarwallpaper
 
 import dev.solarwallpaper.solar.SolarCalculator
 import dev.solarwallpaper.solar.SolarMappingMode
+import dev.solarwallpaper.util.GeoMath
 import dev.solarwallpaper.util.NaturalOrderComparator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -23,7 +24,6 @@ class SolarCalculatorTest {
         )
         assertNotNull(summary.sunriseMinutes)
         assertNotNull(summary.sunsetMinutes)
-        // Sonnenaufgang ca. 05:20 (320 min), Untergang ca. 21:30 (1290 min)
         assertTrue("Sonnenaufgang erwartet ~05:20", summary.sunriseMinutes!! in 310.0..330.0)
         assertTrue("Sonnenuntergang erwartet ~21:30", summary.sunsetMinutes!! in 1280.0..1300.0)
         assertTrue("Tageslänge > 15,5 h", summary.dayLengthMinutes!! > 930.0)
@@ -40,7 +40,6 @@ class SolarCalculatorTest {
         )
         assertNotNull(summary.sunriseMinutes)
         assertNotNull(summary.sunsetMinutes)
-        // Sonnenaufgang ca. 08:14 (494 min), Untergang ca. 16:29 (989 min)
         assertTrue("Sonnenaufgang erwartet ~08:14", summary.sunriseMinutes!! in 484.0..505.0)
         assertTrue("Sonnenuntergang erwartet ~16:29", summary.sunsetMinutes!! in 978.0..1000.0)
         assertTrue("Tageslänge < 8,5 h", summary.dayLengthMinutes!! < 510.0)
@@ -80,5 +79,16 @@ class SolarCalculatorTest {
         val input = listOf("mojave_10.jpg", "mojave_2.jpg", "mojave_1.jpg", "mojave_16.jpg")
         val sorted = input.sortedWith(NaturalOrderComparator)
         assertEquals(listOf("mojave_1.jpg", "mojave_2.jpg", "mojave_10.jpg", "mojave_16.jpg"), sorted)
+    }
+
+    @Test
+    fun haversineDistanceCalculatesTravelThresholdCorrectly() {
+        // Stuttgart -> München ca. 190 km (Reise > 20 km)
+        val stuttgartToMunich = GeoMath.haversineDistanceKm(48.7758, 9.1829, 48.1351, 11.5820)
+        assertTrue("Stuttgart-München erwartet ~190 km", stuttgartToMunich in 180.0..205.0)
+
+        // Lokale Abweichung ~1 km (< 20 km Schwelle)
+        val localJitter = GeoMath.haversineDistanceKm(48.7758, 9.1829, 48.7848, 9.1829)
+        assertTrue("Lokale Abweichung erwartet ~1 km", localJitter in 0.5..1.5)
     }
 }

@@ -6,6 +6,8 @@ import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.util.LruCache
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -46,6 +49,7 @@ import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +62,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -82,6 +87,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.solarwallpaper.data.SettingsRepository
 import dev.solarwallpaper.data.WallpaperFolderRepository
 import dev.solarwallpaper.data.WallpaperFrame
@@ -91,24 +99,26 @@ import dev.solarwallpaper.service.SolarWallpaperService
 import dev.solarwallpaper.solar.SolarCalculator
 import dev.solarwallpaper.solar.SolarMappingMode
 import dev.solarwallpaper.util.LocationHelper
+import dev.solarwallpaper.worker.LocationSyncScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen() {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val settingsRepo = remember { SettingsRepository(context) }
-    val settings by settingsRepo.settingsFlow.collectAsState(
-        initial = WallpaperSettings()
-    )
+    val settings by settingsRepo.settingsFlow.collectAsState(initial = WallpaperSettings())
     val snackbarHostState = remember { SnackbarHostState() }
 
     // Bilderliste aus dem gewählten Ordner
@@ -122,7 +132,7 @@ fun MainScreen() {
     }
     var isTimelapsePlaying by remember { mutableStateOf(false) }
 
-    // Manuelle Koordinatenfelder
+    // Standort-Zustand & Berechtigungen
     var latInput by remember(settings.latitude) {
         mutableStateOf(String.format(Locale.US, "%.4f", settings.latitude))
     }
@@ -130,8 +140,38 @@ fun MainScreen() {
         mutableStateOf(String.format(Locale.US, "%.4f", settings.longitude))
     }
     var isFetchingLocation by remember { mutableStateOf(false) }
+    var hasBgLocationPermission by remember {
+        mutableStateOf(LocationHelper.hasBackgroundLocationPermission(context))
+    }
+    var showBackgroundRationaleDialog by remember { mutableStateOf(false) }
+    var pendingAutoLocationActivation by remember { mutableStateOf(false) }
 
-    // Vorschau-Bitmap-Cache (vermeidet ständiges Neudekodieren beim Ziehen des 24h-Sliders)
+    fun enableAutoLocationAndSchedule(intervalHours: Long) {
+        scope.launch {
+            settingsRepo.setAutoLocationEnabled(true)
+            LocationSyncScheduler.schedulePeriodic(context, intervalHours)
+            LocationSyncScheduler.triggerImmediateCheck(context)
+            snackbarHostState.showSnackbar("Automatische Standort-Anpassung aktiv (alle $intervalHours Std. + bei Zeitzonenwechsel).")
+        }
+    }
+
+    // Berechtigungsstatus aktualisieren, wenn der Nutzer aus den Android-Einstellungen zurückkehrt
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val grantedNow = LocationHelper.hasBackgroundLocationPermission(context)
+                hasBgLocationPermission = grantedNow
+                if (pendingAutoLocationActivation && grantedNow) {
+                    pendingAutoLocationActivation = false
+                    enableAutoLocationAndSchedule(settings.autoLocationIntervalHours)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Vorschau-Bitmap-Cache
     val previewFrameCache = remember {
         object : LruCache<String, Bitmap>(6) {
             override fun entryRemoved(
@@ -150,7 +190,6 @@ fun MainScreen() {
         onDispose { previewFrameCache.evictAll() }
     }
 
-    // Ordner laden, wenn sich URI ändert
     LaunchedEffect(settings.folderUri) {
         previewFrameCache.evictAll()
         if (settings.folderUri == null) {
@@ -162,7 +201,6 @@ fun MainScreen() {
         }
     }
 
-    // 24h-Zeitraffer-Animation
     LaunchedEffect(isTimelapsePlaying) {
         while (isTimelapsePlaying) {
             previewMinutes = (previewMinutes + 8f) % 1440f
@@ -170,7 +208,6 @@ fun MainScreen() {
         }
     }
 
-    // Aktueller Sonnenstand für den Vorschau-Zeitpunkt
     val today = remember { LocalDate.now() }
     val zoneId = remember { ZoneId.systemDefault() }
     val snapshot = remember(
@@ -199,7 +236,6 @@ fun MainScreen() {
         )
     }
 
-    // Gerenderte Vorschau-Bitmap (identische Render-Pipeline wie der Live-Wallpaper-Service)
     var renderedPreview by remember { mutableStateOf<ImageBitmap?>(null) }
 
     LaunchedEffect(
@@ -259,10 +295,12 @@ fun MainScreen() {
     ) { uri: Uri? ->
         if (uri != null) {
             try {
-                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
-                context.contentResolver.takePersistableUriPermission(uri, flags)
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
             } catch (_: SecurityException) {
-                // Manche Dokument-Provider vergeben Leserechte ohne explizites Persist-Flag
+                // Provider benötigt kein explizites Persist-Flag
             }
             val displayName = WallpaperFolderRepository.getFolderDisplayName(context, uri)
             scope.launch {
@@ -283,26 +321,104 @@ fun MainScreen() {
             val coords = LocationHelper.fetchCoarseLocation(context)
             isFetchingLocation = false
             if (coords != null) {
-                settingsRepo.setLocation(coords.latitude, coords.longitude, "GPS-Standort")
+                settingsRepo.setLocation(
+                    latitude = coords.latitude,
+                    longitude = coords.longitude,
+                    label = "GPS-Standort",
+                    checkedAtMs = System.currentTimeMillis()
+                )
                 snackbarHostState.showSnackbar(
                     "Standort aktualisiert: ${String.format(Locale.US, "%.4f, %.4f", coords.latitude, coords.longitude)}"
                 )
             } else {
-                snackbarHostState.showSnackbar("Standort konnte nicht abgerufen werden – bitte GPS aktivieren oder Koordinaten manuell eingeben.")
+                snackbarHostState.showSnackbar("Standort konnte nicht abgerufen werden – bitte Standortdienste aktivieren oder Koordinaten manuell eingeben.")
             }
         }
     }
 
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
+    // Schritt 2 (Android 10+): Hintergrund-Standort anfragen
+    val backgroundLocationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasBgLocationPermission = granted || LocationHelper.hasBackgroundLocationPermission(context)
+        if (hasBgLocationPermission) {
+            pendingAutoLocationActivation = false
+            enableAutoLocationAndSchedule(settings.autoLocationIntervalHours)
+        } else {
+            pendingAutoLocationActivation = false
+            scope.launch {
+                snackbarHostState.showSnackbar("Für die Reise-Automatik bitte in den Android-Einstellungen „Immer zulassen“ wählen.")
+            }
+        }
+    }
+
+    // Schritt 1: Grober Standort (Vordergrund)
+    val foregroundLocationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            triggerLocationFetch()
+            if (pendingAutoLocationActivation) {
+                if (LocationHelper.hasBackgroundLocationPermission(context)) {
+                    hasBgLocationPermission = true
+                    pendingAutoLocationActivation = false
+                    enableAutoLocationAndSchedule(settings.autoLocationIntervalHours)
+                } else {
+                    showBackgroundRationaleDialog = true
+                }
+            } else {
+                triggerLocationFetch()
+            }
         } else {
+            pendingAutoLocationActivation = false
             scope.launch {
                 snackbarHostState.showSnackbar("Standortberechtigung abgelehnt. Koordinaten können jederzeit manuell eingetragen werden.")
             }
         }
+    }
+
+    // Erklärungsdialog für Androids „Immer zulassen“-Freigabe
+    if (showBackgroundRationaleDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showBackgroundRationaleDialog = false
+                pendingAutoLocationActivation = false
+            },
+            title = { Text("Standort im Hintergrund erlauben") },
+            text = {
+                Text(
+                    "Damit sich Sonnenauf- und -untergang auf Reisen vollautomatisch anpassen, benötigt Android die Freigabe „Immer zulassen“.
+
+" +
+                        "Die App nutzt kein dauerhaftes GPS, sondern fragt nur alle ${settings.autoLocationIntervalHours} Stunden (sowie bei einem Zeitzonenwechsel) stromsparend den groben Standort ab und aktualisiert erst ab 20 km Distanz."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showBackgroundRationaleDialog = false
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                        } else {
+                            hasBgLocationPermission = true
+                            pendingAutoLocationActivation = false
+                            enableAutoLocationAndSchedule(settings.autoLocationIntervalHours)
+                        }
+                    }
+                ) {
+                    Text("Weiter zur Freigabe")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showBackgroundRationaleDialog = false
+                        pendingAutoLocationActivation = false
+                    }
+                ) {
+                    Text("Abbrechen")
+                }
+            }
+        )
     }
 
     Scaffold(
@@ -355,7 +471,6 @@ fun MainScreen() {
                             )
                         }
 
-                        // Oben: Uhrzeit & Sonnenhöhenwinkel
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -414,7 +529,6 @@ fun MainScreen() {
                             }
                         }
 
-                        // Unten: Schnell-Buttons (Play/Pause & Jetzt)
                         Row(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
@@ -456,7 +570,6 @@ fun MainScreen() {
                         }
                     }
 
-                    // 24h-Vorschau-Slider
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -630,7 +743,7 @@ fun MainScreen() {
             }
 
             // ---------------------------------------------------------------
-            // 4. Standort & Astronomische Tagesdaten (100 % Offline)
+            // 4. Standort, Sonnenzeiten & Automatische Reise-Anpassung
             // ---------------------------------------------------------------
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -654,6 +767,123 @@ fun MainScreen() {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+
+                    // Automatische Hintergrund-Standortanpassung auf Reisen
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Automatisch auf Reisen anpassen",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Prüft stromsparend im Hintergrund (und bei Zeitzonenwechsel) und aktualisiert ab 20 km Distanz.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = settings.autoLocationEnabled,
+                            onCheckedChange = { wantEnabled ->
+                                if (!wantEnabled) {
+                                    pendingAutoLocationActivation = false
+                                    scope.launch {
+                                        settingsRepo.setAutoLocationEnabled(false)
+                                        LocationSyncScheduler.cancel(context)
+                                        snackbarHostState.showSnackbar("Automatische Standort-Anpassung deaktiviert.")
+                                    }
+                                } else {
+                                    when {
+                                        LocationHelper.hasBackgroundLocationPermission(context) -> {
+                                            hasBgLocationPermission = true
+                                            enableAutoLocationAndSchedule(settings.autoLocationIntervalHours)
+                                        }
+                                        LocationHelper.hasLocationPermission(context) -> {
+                                            pendingAutoLocationActivation = true
+                                            showBackgroundRationaleDialog = true
+                                        }
+                                        else -> {
+                                            pendingAutoLocationActivation = true
+                                            foregroundLocationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                    }
+
+                    if (settings.autoLocationEnabled) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Prüfintervall",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(6L to "6 Std.", 12L to "12 Std.", 24L to "24 Std.").forEach { (hours, label) ->
+                                    FilterChip(
+                                        selected = settings.autoLocationIntervalHours == hours,
+                                        onClick = {
+                                            scope.launch {
+                                                settingsRepo.setAutoLocationIntervalHours(hours)
+                                                LocationSyncScheduler.schedulePeriodic(context, hours)
+                                            }
+                                        },
+                                        label = { Text(label) }
+                                    )
+                                }
+                            }
+
+                            val lastCheckText = if (settings.lastAutoLocationCheckMs > 0L) {
+                                val fmt = DateTimeFormatter.ofPattern("dd.MM. HH:mm", Locale.GERMAN)
+                                val timeStr = Instant.ofEpochMilli(settings.lastAutoLocationCheckMs)
+                                    .atZone(ZoneId.systemDefault())
+                                    .format(fmt)
+                                "Zuletzt geprüft: $timeStr"
+                            } else {
+                                "Erste Hintergrundprüfung geplant"
+                            }
+
+                            if (hasBgLocationPermission) {
+                                Text(
+                                    text = "Hintergrund-Freigabe aktiv • $lastCheckText",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Hinweis: „Immer zulassen“ fehlt – Automatik pausiert.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            val appSettingsIntent = Intent(
+                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                Uri.fromParts("package", context.packageName, null)
+                                            )
+                                            context.startActivity(appSettingsIntent)
+                                        }
+                                    ) {
+                                        Text("Freigeben")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -680,10 +910,11 @@ fun MainScreen() {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         FilledTonalButton(
                             onClick = {
+                                pendingAutoLocationActivation = false
                                 if (LocationHelper.hasLocationPermission(context)) {
                                     triggerLocationFetch()
                                 } else {
-                                    locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                    foregroundLocationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                                 }
                             },
                             enabled = !isFetchingLocation,
@@ -691,7 +922,7 @@ fun MainScreen() {
                         ) {
                             Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(if (isFetchingLocation) "Suche…" else "Einmal per GPS")
+                            Text(if (isFetchingLocation) "Suche…" else "Jetzt abrufen")
                         }
 
                         OutlinedButton(
@@ -756,7 +987,6 @@ fun MainScreen() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    // Crossfade-Stärke
                     Column {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -783,7 +1013,6 @@ fun MainScreen() {
                         )
                     }
 
-                    // Phasen-Offset
                     Column {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -810,7 +1039,6 @@ fun MainScreen() {
                         )
                     }
 
-                    // Parallax-Schalter
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

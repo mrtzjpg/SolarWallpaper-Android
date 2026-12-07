@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.solarwallpaper.solar.SolarMappingMode
@@ -21,6 +22,9 @@ data class WallpaperSettings(
     val latitude: Double = 51.1657,
     val longitude: Double = 10.4515,
     val locationLabel: String = "Mitteleuropa (Standard)",
+    val autoLocationEnabled: Boolean = false,
+    val autoLocationIntervalHours: Long = 6L,
+    val lastAutoLocationCheckMs: Long = 0L,
     val mappingMode: SolarMappingMode = SolarMappingMode.BALANCED,
     val crossfadeWidth: Float = 0.65f,
     val phaseOffset: Float = 0f,
@@ -35,6 +39,9 @@ class SettingsRepository(private val context: Context) {
         val LATITUDE = doublePreferencesKey("latitude")
         val LONGITUDE = doublePreferencesKey("longitude")
         val LOCATION_LABEL = stringPreferencesKey("location_label")
+        val AUTO_LOCATION_ENABLED = booleanPreferencesKey("auto_location_enabled")
+        val AUTO_LOCATION_INTERVAL_HOURS = longPreferencesKey("auto_location_interval_hours")
+        val LAST_AUTO_LOCATION_CHECK_MS = longPreferencesKey("last_auto_location_check_ms")
         val MAPPING_MODE = stringPreferencesKey("mapping_mode")
         val CROSSFADE_WIDTH = floatPreferencesKey("crossfade_width")
         val PHASE_OFFSET = floatPreferencesKey("phase_offset")
@@ -48,6 +55,9 @@ class SettingsRepository(private val context: Context) {
             latitude = prefs[Keys.LATITUDE] ?: 51.1657,
             longitude = prefs[Keys.LONGITUDE] ?: 10.4515,
             locationLabel = prefs[Keys.LOCATION_LABEL] ?: "Mitteleuropa (Standard)",
+            autoLocationEnabled = prefs[Keys.AUTO_LOCATION_ENABLED] ?: false,
+            autoLocationIntervalHours = prefs[Keys.AUTO_LOCATION_INTERVAL_HOURS] ?: 6L,
+            lastAutoLocationCheckMs = prefs[Keys.LAST_AUTO_LOCATION_CHECK_MS] ?: 0L,
             mappingMode = SolarMappingMode.fromId(prefs[Keys.MAPPING_MODE]),
             crossfadeWidth = prefs[Keys.CROSSFADE_WIDTH] ?: 0.65f,
             phaseOffset = prefs[Keys.PHASE_OFFSET] ?: 0f,
@@ -69,11 +79,37 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    suspend fun setLocation(latitude: Double, longitude: Double, label: String) {
+    suspend fun setLocation(
+        latitude: Double,
+        longitude: Double,
+        label: String,
+        checkedAtMs: Long? = null
+    ) {
         context.solarDataStore.edit { prefs ->
             prefs[Keys.LATITUDE] = latitude.coerceIn(-89.9, 89.9)
             prefs[Keys.LONGITUDE] = longitude.coerceIn(-180.0, 180.0)
             prefs[Keys.LOCATION_LABEL] = label
+            if (checkedAtMs != null) {
+                prefs[Keys.LAST_AUTO_LOCATION_CHECK_MS] = checkedAtMs
+            }
+        }
+    }
+
+    suspend fun setAutoLocationEnabled(enabled: Boolean) {
+        context.solarDataStore.edit { prefs ->
+            prefs[Keys.AUTO_LOCATION_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setAutoLocationIntervalHours(hours: Long) {
+        context.solarDataStore.edit { prefs ->
+            prefs[Keys.AUTO_LOCATION_INTERVAL_HOURS] = hours.coerceIn(1L, 24L)
+        }
+    }
+
+    suspend fun recordAutoLocationCheck(timestampMs: Long) {
+        context.solarDataStore.edit { prefs ->
+            prefs[Keys.LAST_AUTO_LOCATION_CHECK_MS] = timestampMs
         }
     }
 

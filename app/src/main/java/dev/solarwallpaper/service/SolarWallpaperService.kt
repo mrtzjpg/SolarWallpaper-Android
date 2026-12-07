@@ -20,9 +20,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * Akkuschonender Android Live-Wallpaper-Service:
- * Zeichnet nur bei Sichtbarkeit, bei Scroll-Parallax, bei Einstellungsänderungen
- * sowie einmal pro Minute während der Bildschirm aktiv auf dem Homescreen ist.
+ * Akkuschonender Android Live-Wallpaper-Service.
+ * Reagiert über DataStore sofort auf automatische Standort-Updates des Hintergrund-Workers.
  */
 class SolarWallpaperService : WallpaperService() {
 
@@ -43,7 +42,6 @@ class SolarWallpaperService : WallpaperService() {
         private var xOffset = 0.5f
         private var isVisibleNow = false
 
-        // Hält maximal 3 dekodierte Bitmaps im RAM (aktuelles + nächstes + Reserve)
         private val bitmapCache = object : LruCache<String, Bitmap>(3) {
             override fun entryRemoved(
                 evicted: Boolean,
