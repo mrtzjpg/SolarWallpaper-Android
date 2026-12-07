@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SolarWallpaper</string>
+    <string name="wallpaper_name">SolarWallpaper (Dynamisch)</string>
+    <string name="wallpaper_description">Dynamisches Live-Wallpaper nach Sonnenaufgang, Sonnenstand und Sonnenuntergang mit sanftem Crossfade.</string>
+</resources>
