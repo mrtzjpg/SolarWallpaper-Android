@@ -16,6 +16,8 @@ import kotlin.math.sin
 
 /**
  * Thread-sicherer Renderer für sowohl den Live-Wallpaper-Service als auch die 24h-Vorschau.
+ * Unterstützt frei wählbaren Home-Bildausschnitt (z. B. Bildmitte auf linkem Homebildschirm),
+ * konfigurierbare Parallax-Richtung/Stärke und sanftes Alpha-Crossfade.
  */
 object WallpaperRenderer {
 
@@ -27,18 +29,18 @@ object WallpaperRenderer {
         secondary: Bitmap?,
         blendAlpha: Float,
         xOffset: Float,
-        parallaxEnabled: Boolean
+        parallaxConfig: ParallaxConfig
     ) {
         canvas.drawColor(Color.BLACK)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
         paint.alpha = 255
-        drawCenterCropBitmap(canvas, width, height, primary, xOffset, parallaxEnabled, paint)
+        drawCenterCropBitmap(canvas, width, height, primary, xOffset, parallaxConfig, paint)
 
         val alphaInt = (blendAlpha.coerceIn(0f, 1f) * 255f).toInt()
         if (secondary != null && secondary !== primary && alphaInt > 1) {
             paint.alpha = alphaInt
-            drawCenterCropBitmap(canvas, width, height, secondary, xOffset, parallaxEnabled, paint)
+            drawCenterCropBitmap(canvas, width, height, secondary, xOffset, parallaxConfig, paint)
         }
     }
 
@@ -48,7 +50,7 @@ object WallpaperRenderer {
         viewHeight: Int,
         bitmap: Bitmap,
         xOffset: Float,
-        parallaxEnabled: Boolean,
+        parallaxConfig: ParallaxConfig,
         paint: Paint
     ) {
         val bw = bitmap.width.toFloat()
@@ -58,9 +60,12 @@ object WallpaperRenderer {
         if (bw <= 0f || bh <= 0f || vw <= 0f || vh <= 0f) return
 
         val baseScale = maxOf(vw / bw, vh / bh)
-        val scale = if (parallaxEnabled) {
-            val minWidthForParallax = vw * 1.12f
-            maxOf(baseScale, minWidthForParallax / bw)
+
+        // Nur falls ein sehr schmales Hochformat-Bild kaum horizontalen Spielraum hat,
+        // bei aktivem Parallax dezent hineinzoomen. Breite/quadratische Bilder bleiben ungezoomt.
+        val scale = if (parallaxConfig.mode != ParallaxMode.OFF && parallaxConfig.strength > 0.01f) {
+            val minExtraWidthFactor = 1f + 0.16f * parallaxConfig.strength.coerceIn(0f, 1f)
+            maxOf(baseScale, (vw * minExtraWidthFactor) / bw)
         } else {
             baseScale
         }
@@ -69,8 +74,8 @@ object WallpaperRenderer {
         val scaledH = bh * scale
 
         val extraX = (scaledW - vw).coerceAtLeast(0f)
-        val clampedOffset = if (parallaxEnabled) xOffset.coerceIn(0f, 1f) else 0.5f
-        val dx = -extraX * clampedOffset
+        val horizontalPos = parallaxConfig.resolveHorizontalPosition(xOffset)
+        val dx = -extraX * horizontalPos
         val dy = (vh - scaledH) * 0.5f
 
         val matrix = Matrix().apply {
@@ -86,7 +91,7 @@ object WallpaperRenderer {
         height: Int,
         snapshot: SolarSnapshot,
         xOffset: Float,
-        parallaxEnabled: Boolean
+        parallaxConfig: ParallaxConfig
     ) {
         val w = width.toFloat()
         val h = height.toFloat()
@@ -112,7 +117,8 @@ object WallpaperRenderer {
         val dayProgress = computeSunArcProgress(snapshot)
         val horizonY = h * 0.72f
         val arcHeight = h * 0.52f
-        val shiftX = if (parallaxEnabled) (xOffset - 0.5f) * w * 0.14f else 0f
+        val horizontalPos = parallaxConfig.resolveHorizontalPosition(xOffset)
+        val shiftX = (horizontalPos - 0.5f) * w * 0.22f
 
         if (elev > -6f) {
             val sunAlpha = ((elev + 6f) / 9f).coerceIn(0f, 1f)

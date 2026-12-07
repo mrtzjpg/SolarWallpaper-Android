@@ -10,9 +10,6 @@ object GeoMath {
 
     private const val EARTH_RADIUS_KM = 6371.0088
 
-    /**
-     * Berechnet die Luftlinie (Haversine-Distanz) zwischen zwei Koordinaten in Kilometern.
-     */
     fun haversineDistanceKm(
         lat1: Double,
         lon1: Double,

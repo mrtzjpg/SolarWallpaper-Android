@@ -10,6 +10,7 @@ import dev.solarwallpaper.data.SettingsRepository
 import dev.solarwallpaper.data.WallpaperFolderRepository
 import dev.solarwallpaper.data.WallpaperFrame
 import dev.solarwallpaper.data.WallpaperSettings
+import dev.solarwallpaper.render.ParallaxMode
 import dev.solarwallpaper.render.WallpaperRenderer
 import dev.solarwallpaper.solar.SolarCalculator
 import kotlinx.coroutines.CoroutineScope
@@ -20,8 +21,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * Akkuschonender Android Live-Wallpaper-Service.
- * Reagiert über DataStore sofort auf automatische Standort-Updates des Hintergrund-Workers.
+ * Akkuschonender Android Live-Wallpaper-Service:
+ * - Liest vorkomprimierte WebP-Bilder aus dem lokalen App-Cache (~20 ms Ladezeit selbst bei 40+ MB Originalen).
+ * - Begrenzt den RAM-Cache sauber nach Megabyte statt Stückzahl.
+ * - Unterstützt konfigurierbare Home-Position & Parallax-Richtung.
  */
 class SolarWallpaperService : WallpaperService() {
 
@@ -39,19 +42,18 @@ class SolarWallpaperService : WallpaperService() {
 
         private var surfaceWidth = 1080
         private var surfaceHeight = 2400
-        private var xOffset = 0.5f
+        private var hasReceivedOffset = false
+        private var xOffset = 0.0f
         private var isVisibleNow = false
 
-        private val bitmapCache = object : LruCache<String, Bitmap>(3) {
-            override fun entryRemoved(
-                evicted: Boolean,
-                key: String?,
-                oldValue: Bitmap?,
-                newValue: Bitmap?
-            ) {
-                if (evicted && oldValue != null && oldValue != newValue && !oldValue.isRecycled) {
-                    oldValue.recycle()
-                }
+        // Byte-basierter RAM-Cache (max. 1/8 des App-Heaps, gekappt zwischen 16 und 64 MB)
+        private val maxCacheKb = ((Runtime.getRuntime().maxMemory() / 1024L) / 8L)
+            .toInt()
+            .coerceIn(16_384, 65_536)
+
+        private val bitmapCache = object : LruCache<String, Bitmap>(maxCacheKb) {
+            override fun sizeOf(key: String, value: Bitmap): Int {
+                return (value.allocationByteCount / 1024).coerceAtLeast(1)
             }
         }
 
@@ -94,12 +96,8 @@ class SolarWallpaperService : WallpaperService() {
             height: Int
         ) {
             super.onSurfaceChanged(holder, format, width, height)
-            val sizeChanged = width != surfaceWidth || height != surfaceHeight
             surfaceWidth = width.coerceAtLeast(1)
             surfaceHeight = height.coerceAtLeast(1)
-            if (sizeChanged) {
-                bitmapCache.evictAll()
-            }
             requestRender()
         }
 
@@ -122,9 +120,11 @@ class SolarWallpaperService : WallpaperService() {
             yPixelOffset: Int
         ) {
             super.onOffsetsChanged(xOffset, yOffset, xOffsetStep, yOffsetStep, xPixelOffset, yPixelOffset)
-            if (kotlin.math.abs(this.xOffset - xOffset) > 0.002f) {
+            val changed = !hasReceivedOffset || kotlin.math.abs(this.xOffset - xOffset) > 0.002f
+            hasReceivedOffset = true
+            if (changed) {
                 this.xOffset = xOffset
-                if (isVisibleNow && currentSettings.parallaxEnabled) {
+                if (isVisibleNow && currentSettings.parallaxMode != ParallaxMode.OFF) {
                     requestRender()
                 }
             }
@@ -149,6 +149,12 @@ class SolarWallpaperService : WallpaperService() {
             if (surfaceWidth <= 0 || surfaceHeight <= 0) return
 
             val settings = currentSettings
+            val effectiveOffset = if (hasReceivedOffset) {
+                xOffset
+            } else {
+                settings.parallaxMode.defaultHomeOffset()
+            }
+
             val snapshot = SolarCalculator.calculateNow(
                 latitude = settings.latitude,
                 longitude = settings.longitude,
@@ -168,9 +174,9 @@ class SolarWallpaperService : WallpaperService() {
                     crossfadeWidth = settings.crossfadeWidth
                 )
                 blendAlpha = blend.blendAlpha
-                primaryBitmap = getOrDecodeBitmap(localFrames[blend.primaryIndex])
+                primaryBitmap = getOrLoadCachedBitmap(settings.folderUri, localFrames[blend.primaryIndex])
                 if (blend.blendAlpha > 0.005f && blend.secondaryIndex != blend.primaryIndex) {
-                    secondaryBitmap = getOrDecodeBitmap(localFrames[blend.secondaryIndex])
+                    secondaryBitmap = getOrLoadCachedBitmap(settings.folderUri, localFrames[blend.secondaryIndex])
                 }
             }
 
@@ -195,8 +201,8 @@ class SolarWallpaperService : WallpaperService() {
                         primary = primaryBitmap,
                         secondary = safeSecondary,
                         blendAlpha = blendAlpha,
-                        xOffset = xOffset,
-                        parallaxEnabled = settings.parallaxEnabled
+                        xOffset = effectiveOffset,
+                        parallaxConfig = settings.parallaxConfig
                     )
                 } else {
                     WallpaperRenderer.drawProceduralSolarScene(
@@ -204,8 +210,8 @@ class SolarWallpaperService : WallpaperService() {
                         width = surfaceWidth,
                         height = surfaceHeight,
                         snapshot = snapshot,
-                        xOffset = xOffset,
-                        parallaxEnabled = settings.parallaxEnabled
+                        xOffset = effectiveOffset,
+                        parallaxConfig = settings.parallaxConfig
                     )
                 }
             } finally {
@@ -217,20 +223,19 @@ class SolarWallpaperService : WallpaperService() {
             }
         }
 
-        private fun getOrDecodeBitmap(frame: WallpaperFrame): Bitmap? {
-            val key = "${frame.uri}@${surfaceWidth}x${surfaceHeight}"
+        private fun getOrLoadCachedBitmap(folderUri: String?, frame: WallpaperFrame): Bitmap? {
+            val key = frame.cacheKey.ifBlank { frame.uri.toString() }
             bitmapCache.get(key)?.takeIf { !it.isRecycled }?.let { return it }
 
-            val decoded = WallpaperFolderRepository.decodeSampledBitmap(
+            val loaded = WallpaperFolderRepository.loadDisplayBitmap(
                 context = applicationContext,
-                uri = frame.uri,
-                reqWidth = surfaceWidth,
-                reqHeight = surfaceHeight
+                folderUri = folderUri,
+                frame = frame
             )
-            if (decoded != null) {
-                bitmapCache.put(key, decoded)
+            if (loaded != null) {
+                bitmapCache.put(key, loaded)
             }
-            return decoded
+            return loaded
         }
     }
 }

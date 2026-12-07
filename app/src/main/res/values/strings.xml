@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">SolarWallpaper</string>
     <string name="wallpaper_name">SolarWallpaper (Dynamisch)</string>
-    <string name="wallpaper_description">Dynamisches Live-Wallpaper nach Sonnenaufgang, Sonnenstand und Sonnenuntergang mit sanftem Crossfade und automatischer Reise-Anpassung.</string>
+    <string name="wallpaper_description">Dynamisches Live-Wallpaper nach Sonnenaufgang, Sonnenstand und Sonnenuntergang mit WebP-Cache, flexiblem Parallax und Reise-Automatik.</string>
 </resources>

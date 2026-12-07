@@ -39,10 +39,6 @@ object LocationHelper {
         }
     }
 
-    /**
-     * Ruft stromsparend den groben Standort ab (bevorzugt Fused/Netzwerk-Provider,
-     * geschützt durch ein 15-Sekunden-Timeout und Fallback auf LastKnownLocation).
-     */
     @SuppressLint("MissingPermission")
     suspend fun fetchCoarseLocation(
         context: Context,
@@ -52,7 +48,6 @@ object LocationHelper {
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
             ?: return null
 
-        // 1. Aktuellen groben Standort über API 30+ mit Timeout anfragen
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val provider = selectBestProvider(manager)
             if (provider != null) {
@@ -79,7 +74,6 @@ object LocationHelper {
             }
         }
 
-        // 2. Fallback: neuester bekannter Standort aus allen verfügbaren Providern
         val candidateProviders = buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 add(LocationManager.FUSED_PROVIDER)

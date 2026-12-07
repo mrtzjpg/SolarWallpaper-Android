@@ -169,10 +169,6 @@ object SolarCalculator {
         )
     }
 
-    /**
-     * Berechnet aus der normierten Tagesphase [0, 1) das aktive Bildpaar sowie
-     * den geglätteten Crossfade-Faktor (Hermite Smoothstep).
-     */
     fun computeFrameBlend(
         normalizedPhase: Double,
         frameCount: Int,

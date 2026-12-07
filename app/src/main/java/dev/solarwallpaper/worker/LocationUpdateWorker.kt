@@ -8,11 +8,6 @@ import dev.solarwallpaper.util.GeoMath
 import dev.solarwallpaper.util.LocationHelper
 import kotlinx.coroutines.flow.first
 
-/**
- * Periodischer Hintergrund-Worker (WorkManager), der auf Reisen stromsparend den groben
- * Standort abfragt und die gespeicherten Koordinaten automatisch aktualisiert, sobald eine
- * spürbare Ortsveränderung (>= 20 km) erkannt wird.
- */
 class LocationUpdateWorker(
     appContext: Context,
     params: WorkerParameters

@@ -1,8 +1,5 @@
 package dev.solarwallpaper.util
 
-/**
- * Natürliche Sortierung für Dateinamen, sodass z. B. "mojave_2.jpg" vor "mojave_10.jpg" erscheint.
- */
 object NaturalOrderComparator : Comparator<String> {
 
     private val chunkRegex = Regex("(\\d+|\\D+)")

@@ -27,12 +27,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Pause
@@ -52,6 +54,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -70,6 +73,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -90,10 +94,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import dev.solarwallpaper.data.CacheStats
 import dev.solarwallpaper.data.SettingsRepository
 import dev.solarwallpaper.data.WallpaperFolderRepository
 import dev.solarwallpaper.data.WallpaperFrame
 import dev.solarwallpaper.data.WallpaperSettings
+import dev.solarwallpaper.render.ParallaxMode
 import dev.solarwallpaper.render.WallpaperRenderer
 import dev.solarwallpaper.service.SolarWallpaperService
 import dev.solarwallpaper.solar.SolarCalculator
@@ -110,6 +116,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,16 +128,24 @@ fun MainScreen() {
     val settings by settingsRepo.settingsFlow.collectAsState(initial = WallpaperSettings())
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // Bilderliste aus dem gewählten Ordner
+    // Bilderliste & App-interner WebP-Cache-Status
     var frames by remember { mutableStateOf<List<WallpaperFrame>>(emptyList()) }
     var isLoadingFolder by remember { mutableStateOf(false) }
+    var isOptimizingCache by remember { mutableStateOf(false) }
+    var cacheProgressDone by remember { mutableIntStateOf(0) }
+    var cacheProgressTotal by remember { mutableIntStateOf(0) }
+    var cacheStats by remember { mutableStateOf(CacheStats(0, 0, 0L)) }
+    var cacheVersion by remember { mutableIntStateOf(0) }
 
-    // 24h-Vorschau-Zustand
+    // 24h-Vorschau & Wisch-Test-Zustand
     val nowTime = remember { LocalTime.now() }
     var previewMinutes by remember {
         mutableFloatStateOf(nowTime.hour * 60f + nowTime.minute)
     }
     var isTimelapsePlaying by remember { mutableStateOf(false) }
+    var previewSwipeOffset by remember(settings.parallaxMode) {
+        mutableFloatStateOf(settings.parallaxMode.defaultHomeOffset())
+    }
 
     // Standort-Zustand & Berechtigungen
     var latInput by remember(settings.latitude) {
@@ -155,7 +170,6 @@ fun MainScreen() {
         }
     }
 
-    // Berechtigungsstatus aktualisieren, wenn der Nutzer aus den Android-Einstellungen zurückkehrt
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -171,18 +185,11 @@ fun MainScreen() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Vorschau-Bitmap-Cache
+    // Byte-basierter RAM-Cache für die 24h-Vorschau (max. 24 MB -> hält ~16 Previews gleichzeitig im RAM)
     val previewFrameCache = remember {
-        object : LruCache<String, Bitmap>(6) {
-            override fun entryRemoved(
-                evicted: Boolean,
-                key: String?,
-                oldValue: Bitmap?,
-                newValue: Bitmap?
-            ) {
-                if (evicted && oldValue != null && oldValue != newValue && !oldValue.isRecycled) {
-                    oldValue.recycle()
-                }
+        object : LruCache<String, Bitmap>(24_576) {
+            override fun sizeOf(key: String, value: Bitmap): Int {
+                return (value.allocationByteCount / 1024).coerceAtLeast(1)
             }
         }
     }
@@ -190,14 +197,44 @@ fun MainScreen() {
         onDispose { previewFrameCache.evictAll() }
     }
 
-    LaunchedEffect(settings.folderUri) {
+    // Ordner laden & einmalig im Hintergrund in den WebP-Cache optimieren
+    LaunchedEffect(settings.folderUri, cacheVersion) {
         previewFrameCache.evictAll()
-        if (settings.folderUri == null) {
+        val folderUri = settings.folderUri
+        if (folderUri == null) {
             frames = emptyList()
+            cacheStats = CacheStats(0, 0, 0L)
+            isOptimizingCache = false
         } else {
             isLoadingFolder = true
-            frames = WallpaperFolderRepository.listFramesFromTree(context, settings.folderUri)
+            val listed = WallpaperFolderRepository.listFramesFromTree(context, folderUri)
+            frames = listed
             isLoadingFolder = false
+
+            if (listed.isNotEmpty()) {
+                val currentStats = withContext(Dispatchers.IO) {
+                    WallpaperFolderRepository.computeCacheStats(context, folderUri, listed)
+                }
+                cacheStats = currentStats
+
+                if (currentStats.cachedCount < listed.size) {
+                    isOptimizingCache = true
+                    cacheProgressDone = currentStats.cachedCount
+                    cacheProgressTotal = listed.size
+                    cacheStats = WallpaperFolderRepository.optimizeFolderToCache(
+                        context = context,
+                        folderUri = folderUri,
+                        frames = listed
+                    ) { done, total ->
+                        cacheProgressDone = done
+                        cacheProgressTotal = total
+                    }
+                    isOptimizingCache = false
+                    previewFrameCache.evictAll()
+                }
+            } else {
+                cacheStats = CacheStats(0, 0, 0L)
+            }
         }
     }
 
@@ -238,13 +275,16 @@ fun MainScreen() {
 
     var renderedPreview by remember { mutableStateOf<ImageBitmap?>(null) }
 
+    // Live-Vorschau rendert jetzt exakt mit deinen Parallax- & Home-Ausschnitt-Einstellungen
     LaunchedEffect(
         snapshot.minuteOfDay,
         snapshot.elevationDeg,
         snapshot.normalizedPhase,
         frames,
         blendState,
-        settings.parallaxEnabled
+        settings.parallaxConfig,
+        previewSwipeOffset,
+        isOptimizingCache
     ) {
         val previewBmp = withContext(Dispatchers.Default) {
             val w = 540
@@ -254,16 +294,18 @@ fun MainScreen() {
 
             if (frames.isNotEmpty()) {
                 val pFrame = frames[blendState.primaryIndex]
-                val pBmp = previewFrameCache.get(pFrame.uri.toString())?.takeIf { !it.isRecycled }
-                    ?: WallpaperFolderRepository.decodeSampledBitmap(context, pFrame.uri, w, h)?.also {
-                        previewFrameCache.put(pFrame.uri.toString(), it)
+                val pKey = pFrame.cacheKey.ifBlank { pFrame.uri.toString() }
+                val pBmp = previewFrameCache.get(pKey)?.takeIf { !it.isRecycled }
+                    ?: WallpaperFolderRepository.loadPreviewBitmap(context, settings.folderUri, pFrame)?.also {
+                        previewFrameCache.put(pKey, it)
                     }
 
                 val sBmp = if (blendState.blendAlpha > 0.005f && blendState.secondaryIndex != blendState.primaryIndex) {
                     val sFrame = frames[blendState.secondaryIndex]
-                    previewFrameCache.get(sFrame.uri.toString())?.takeIf { !it.isRecycled }
-                        ?: WallpaperFolderRepository.decodeSampledBitmap(context, sFrame.uri, w, h)?.also {
-                            previewFrameCache.put(sFrame.uri.toString(), it)
+                    val sKey = sFrame.cacheKey.ifBlank { sFrame.uri.toString() }
+                    previewFrameCache.get(sKey)?.takeIf { !it.isRecycled }
+                        ?: WallpaperFolderRepository.loadPreviewBitmap(context, settings.folderUri, sFrame)?.also {
+                            previewFrameCache.put(sKey, it)
                         }
                 } else null
 
@@ -275,14 +317,28 @@ fun MainScreen() {
                         primary = pBmp,
                         secondary = sBmp,
                         blendAlpha = blendState.blendAlpha,
-                        xOffset = 0.5f,
-                        parallaxEnabled = false
+                        xOffset = previewSwipeOffset,
+                        parallaxConfig = settings.parallaxConfig
                     )
                 } else {
-                    WallpaperRenderer.drawProceduralSolarScene(canvas, w, h, snapshot, 0.5f, false)
+                    WallpaperRenderer.drawProceduralSolarScene(
+                        canvas = canvas,
+                        width = w,
+                        height = h,
+                        snapshot = snapshot,
+                        xOffset = previewSwipeOffset,
+                        parallaxConfig = settings.parallaxConfig
+                    )
                 }
             } else {
-                WallpaperRenderer.drawProceduralSolarScene(canvas, w, h, snapshot, 0.5f, false)
+                WallpaperRenderer.drawProceduralSolarScene(
+                    canvas = canvas,
+                    width = w,
+                    height = h,
+                    snapshot = snapshot,
+                    xOffset = previewSwipeOffset,
+                    parallaxConfig = settings.parallaxConfig
+                )
             }
             out
         }
@@ -307,7 +363,7 @@ fun MainScreen() {
                 settingsRepo.setFolder(uri.toString(), displayName)
                 val count = WallpaperFolderRepository.listFramesFromTree(context, uri.toString()).size
                 snackbarHostState.showSnackbar(
-                    if (count > 0) "Ordner „$displayName“ mit $count Bildern geladen."
+                    if (count > 0) "Ordner „$displayName“ ($count Bilder) wird für den Cache optimiert…"
                     else "Keine unterstützten Bilder (JPG/PNG/WebP) in „$displayName“ gefunden."
                 )
             }
@@ -336,7 +392,6 @@ fun MainScreen() {
         }
     }
 
-    // Schritt 2 (Android 10+): Hintergrund-Standort anfragen
     val backgroundLocationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -352,7 +407,6 @@ fun MainScreen() {
         }
     }
 
-    // Schritt 1: Grober Standort (Vordergrund)
     val foregroundLocationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -376,7 +430,6 @@ fun MainScreen() {
         }
     }
 
-    // Erklärungsdialog für Androids „Immer zulassen“-Freigabe
     if (showBackgroundRationaleDialog) {
         AlertDialog(
             onDismissRequest = {
@@ -652,7 +705,7 @@ fun MainScreen() {
             }
 
             // ---------------------------------------------------------------
-            // 3. Bilderordner-Import
+            // 3. Bilderordner-Import & Interner WebP-Cache
             // ---------------------------------------------------------------
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -666,7 +719,7 @@ fun MainScreen() {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Bilderordner (macOS-Serien / eigene Fotos)",
+                        text = "Bilderordner & App-Cache (WebP)",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -681,6 +734,32 @@ fun MainScreen() {
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+
+                    // Fortschrittsbalken während der einmaligen WebP-Optimierung (z. B. 40+ MB PNGs)
+                    if (isOptimizingCache && cacheProgressTotal > 0) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val fraction = (cacheProgressDone.toFloat() / cacheProgressTotal.toFloat()).coerceIn(0f, 1f)
+                            LinearProgressIndicator(
+                                progress = { fraction },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                text = "Optimiere große Bilder einmalig für den Cache ($cacheProgressDone / $cacheProgressTotal)…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    } else if (frames.isNotEmpty()) {
+                        val origTotalBytes = remember(frames) { frames.sumOf { it.sizeBytes } }
+                        val savingsSuffix = if (origTotalBytes > 0L && cacheStats.totalBytes > 0L) {
+                            " (Originale: ${WallpaperFolderRepository.formatBytes(origTotalBytes)})"
+                        } else ""
+                        Text(
+                            text = "Cache bereit: ${cacheStats.cachedCount}/${cacheStats.totalCount} optimiert • ${WallpaperFolderRepository.formatBytes(cacheStats.totalBytes)}$savingsSuffix",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
 
                     if (frames.isNotEmpty()) {
                         LazyRow(
@@ -712,7 +791,7 @@ fun MainScreen() {
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(
                             onClick = { folderPickerLauncher.launch(null) },
                             modifier = Modifier.weight(1f)
@@ -722,17 +801,32 @@ fun MainScreen() {
                             Text("Ordner wählen")
                         }
 
+                        if (frames.isNotEmpty() && !isOptimizingCache) {
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        WallpaperFolderRepository.clearAllCache(context)
+                                        cacheVersion++
+                                        snackbarHostState.showSnackbar("Cache geleert – Bilder werden neu optimiert.")
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Rounded.DeleteSweep, contentDescription = "Cache neu aufbauen", modifier = Modifier.size(18.dp))
+                            }
+                        }
+
                         if (settings.folderUri != null) {
                             OutlinedButton(
                                 onClick = {
                                     scope.launch {
                                         settingsRepo.setFolder(null, null)
+                                        WallpaperFolderRepository.clearAllCache(context)
                                         snackbarHostState.showSnackbar("Zurückgesetzt auf integrierten Sonnenstands-Himmel.")
                                     }
                                 }
                             ) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(4.dp))
                                 Text("Reset")
                             }
                         }
@@ -741,7 +835,233 @@ fun MainScreen() {
             }
 
             // ---------------------------------------------------------------
-            // 4. Standort, Sonnenzeiten & Automatische Reise-Anpassung
+            // 4. Parallax & Homebildschirm-Bildausschnitt
+            // ---------------------------------------------------------------
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Bildausschnitt & Parallax",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(ParallaxMode.entries) { mode ->
+                            FilterChip(
+                                selected = settings.parallaxMode == mode,
+                                onClick = {
+                                    previewSwipeOffset = mode.defaultHomeOffset()
+                                    scope.launch { settingsRepo.setParallaxMode(mode) }
+                                },
+                                label = { Text(mode.label) }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = settings.parallaxMode.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    // Homebildschirm-Ausschnitt (frei wählbar, Standard 50 % = Bildmitte)
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Ausschnitt am Homebildschirm", style = MaterialTheme.typography.bodyMedium)
+                            val anchorPct = (settings.homeHorizontalAnchor * 100f).roundToInt()
+                            val anchorLabel = when {
+                                anchorPct in 48..52 -> "Mitte (50 %)"
+                                anchorPct <= 5 -> "Links ($anchorPct %)"
+                                anchorPct >= 95 -> "Rechts ($anchorPct %)"
+                                else -> "$anchorPct %"
+                            }
+                            Text(
+                                text = anchorLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = settings.homeHorizontalAnchor,
+                            onValueChange = { value ->
+                                previewSwipeOffset = settings.parallaxMode.defaultHomeOffset()
+                                scope.launch { settingsRepo.setHomeHorizontalAnchor(value) }
+                            },
+                            valueRange = 0f..1f
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Linker Rand", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Bildmitte", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Rechter Rand", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+
+                    if (settings.parallaxMode != ParallaxMode.OFF) {
+                        // Parallax-Stärke
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Parallax-Bewegung", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    text = "${(settings.parallaxStrength * 100f).roundToInt()} %",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Slider(
+                                value = settings.parallaxStrength,
+                                onValueChange = { value ->
+                                    scope.launch { settingsRepo.setParallaxStrength(value) }
+                                },
+                                valueRange = 0f..1f
+                            )
+                        }
+
+                        // Interaktiver Seiten-Wisch-Test direkt auf der Vorschau oben
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Seiten-Wisch-Test (Vorschau oben)", style = MaterialTheme.typography.bodyMedium)
+                                val swipeLabel = when (settings.parallaxMode) {
+                                    ParallaxMode.HOME_LEFT -> if (previewSwipeOffset < 0.05f) "Home (Links)" else "Seite +${(previewSwipeOffset * 100f).roundToInt()} %"
+                                    ParallaxMode.HOME_CENTER -> when {
+                                        kotlin.math.abs(previewSwipeOffset - 0.5f) < 0.05f -> "Home (Mitte)"
+                                        previewSwipeOffset < 0.5f -> "Links"
+                                        else -> "Rechts"
+                                    }
+                                    ParallaxMode.HOME_RIGHT -> if (previewSwipeOffset > 0.95f) "Home (Rechts)" else "Links (${(previewSwipeOffset * 100f).roundToInt()} %)"
+                                    ParallaxMode.OFF -> "Fixiert"
+                                }
+                                Text(
+                                    text = swipeLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Slider(
+                                value = previewSwipeOffset,
+                                onValueChange = { previewSwipeOffset = it },
+                                valueRange = 0f..1f
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ---------------------------------------------------------------
+            // 5. Übergänge & Sonnen-Zuordnung
+            // ---------------------------------------------------------------
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Übergänge & Zuordnung",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SolarMappingMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = settings.mappingMode == mode,
+                                onClick = {
+                                    scope.launch { settingsRepo.setMappingMode(mode) }
+                                },
+                                label = { Text(mode.label) }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = settings.mappingMode.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Crossfade-Weichheit", style = MaterialTheme.typography.bodyMedium)
+                            val crossfadeText = when {
+                                settings.crossfadeWidth <= 0.02f -> "Hart (0 %)"
+                                settings.crossfadeWidth >= 0.98f -> "Kontinuierlich (100 %)"
+                                else -> "${(settings.crossfadeWidth * 100).toInt()} %"
+                            }
+                            Text(
+                                text = crossfadeText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = settings.crossfadeWidth,
+                            onValueChange = { value ->
+                                scope.launch { settingsRepo.setCrossfadeWidth(value) }
+                            },
+                            valueRange = 0f..1f
+                        )
+                    }
+
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Startbild-Versatz (Offset)", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = String.format(Locale.GERMAN, "%+d %%", (settings.phaseOffset * 100).toInt()),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Text(
+                            text = "Praktisch, falls Bild #1 deiner Serie nicht beim Sonnenaufgang, sondern z. B. bei Mitternacht beginnt.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Slider(
+                            value = settings.phaseOffset,
+                            onValueChange = { value ->
+                                scope.launch { settingsRepo.setPhaseOffset(value) }
+                            },
+                            valueRange = -0.5f..0.5f
+                        )
+                    }
+                }
+            }
+
+            // ---------------------------------------------------------------
+            // 6. Standort, Sonnenzeiten & Automatische Reise-Anpassung
             // ---------------------------------------------------------------
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -766,7 +1086,6 @@ fun MainScreen() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    // Automatische Hintergrund-Standortanpassung auf Reisen
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -943,119 +1262,6 @@ fun MainScreen() {
                         ) {
                             Text("Übernehmen")
                         }
-                    }
-                }
-            }
-
-            // ---------------------------------------------------------------
-            // 5. Crossfade, Zuordnung & Parallax
-            // ---------------------------------------------------------------
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "Übergänge & Zuordnung",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SolarMappingMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = settings.mappingMode == mode,
-                                onClick = {
-                                    scope.launch { settingsRepo.setMappingMode(mode) }
-                                },
-                                label = { Text(mode.label) }
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = settings.mappingMode.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Crossfade-Weichheit", style = MaterialTheme.typography.bodyMedium)
-                            val crossfadeText = when {
-                                settings.crossfadeWidth <= 0.02f -> "Hart (0 %)"
-                                settings.crossfadeWidth >= 0.98f -> "Kontinuierlich (100 %)"
-                                else -> "${(settings.crossfadeWidth * 100).toInt()} %"
-                            }
-                            Text(
-                                text = crossfadeText,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Slider(
-                            value = settings.crossfadeWidth,
-                            onValueChange = { value ->
-                                scope.launch { settingsRepo.setCrossfadeWidth(value) }
-                            },
-                            valueRange = 0f..1f
-                        )
-                    }
-
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Startbild-Versatz (Offset)", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                text = String.format(Locale.GERMAN, "%+d %%", (settings.phaseOffset * 100).toInt()),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Text(
-                            text = "Praktisch, falls Bild #1 deiner Serie nicht beim Sonnenaufgang, sondern z. B. bei Mitternacht beginnt.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Slider(
-                            value = settings.phaseOffset,
-                            onValueChange = { value ->
-                                scope.launch { settingsRepo.setPhaseOffset(value) }
-                            },
-                            valueRange = -0.5f..0.5f
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Homescreen-Parallax", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                text = "Verschiebt das Hintergrundbild leicht beim Wischen zwischen Seiten.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = settings.parallaxEnabled,
-                            onCheckedChange = { enabled ->
-                                scope.launch { settingsRepo.setParallaxEnabled(enabled) }
-                            }
-                        )
                     }
                 }
             }
