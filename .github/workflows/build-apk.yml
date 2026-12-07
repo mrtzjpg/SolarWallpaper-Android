@@ -1,0 +1,46 @@
+name: Android APK Build
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: JDK 17 einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle 8.9 einrichten
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Android SDK Lizenzen akzeptieren
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Unit-Tests (Sonnenstand & Sortierung) ausführen
+        run: gradle testDebugUnitTest --stacktrace
+
+      - name: Installierbare Debug-APK bauen
+        run: gradle assembleDebug --stacktrace
+
+      - name: APK umbenennen
+        run: cp app/build/outputs/apk/debug/app-debug.apk SolarWallpaper-debug.apk
+
+      - name: APK als Download-Artifact hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: SolarWallpaper-APK
+          path: SolarWallpaper-debug.apk
+          retention-days: 30
