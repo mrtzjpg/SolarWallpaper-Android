@@ -19,11 +19,11 @@ import kotlinx.coroutines.flow.map
 private val Context.solarDataStore: DataStore<Preferences> by preferencesDataStore(name = "solar_wallpaper_settings")
 
 data class WallpaperSettings(
-    val folderUri: String? = null,
-    val folderDisplayName: String? = null,
+    val savedThemes: List<SavedTheme> = emptyList(),
+    val activeThemeId: String? = null,
     val latitude: Double = 51.1657,
     val longitude: Double = 10.4515,
-    val locationLabel: String = "Mitteleuropa (Standard)",
+    val locationSource: LocationSource = LocationSource.DEFAULT,
     val autoLocationEnabled: Boolean = false,
     val autoLocationIntervalHours: Long = 6L,
     val lastAutoLocationCheckMs: Long = 0L,
@@ -32,8 +32,12 @@ data class WallpaperSettings(
     val phaseOffset: Float = 0f,
     val parallaxMode: ParallaxMode = ParallaxMode.HOME_LEFT,
     val homeHorizontalAnchor: Float = 0.5f,
-    val parallaxStrength: Float = 0.6f
+    val parallaxStrength: Float = 0.6f,
+    val materialYouColorsEnabled: Boolean = true
 ) {
+    val activeTheme: SavedTheme?
+        get() = activeThemeId?.let { id -> savedThemes.firstOrNull { it.id == id } }
+
     val parallaxConfig: ParallaxConfig
         get() = ParallaxConfig(
             mode = parallaxMode,
@@ -45,59 +49,80 @@ data class WallpaperSettings(
 class SettingsRepository(private val context: Context) {
 
     private object Keys {
-        val FOLDER_URI = stringPreferencesKey("folder_uri")
-        val FOLDER_NAME = stringPreferencesKey("folder_name")
+        val SAVED_THEMES_JSON = stringPreferencesKey("saved_themes_json")
+        val ACTIVE_THEME_ID = stringPreferencesKey("active_theme_id")
         val LATITUDE = doublePreferencesKey("latitude")
         val LONGITUDE = doublePreferencesKey("longitude")
-        val LOCATION_LABEL = stringPreferencesKey("location_label")
+        val LOCATION_SOURCE = stringPreferencesKey("location_source")
         val AUTO_LOCATION_ENABLED = booleanPreferencesKey("auto_location_enabled")
         val AUTO_LOCATION_INTERVAL_HOURS = longPreferencesKey("auto_location_interval_hours")
         val LAST_AUTO_LOCATION_CHECK_MS = longPreferencesKey("last_auto_location_check_ms")
         val MAPPING_MODE = stringPreferencesKey("mapping_mode")
         val CROSSFADE_WIDTH = floatPreferencesKey("crossfade_width")
         val PHASE_OFFSET = floatPreferencesKey("phase_offset")
-        val LEGACY_PARALLAX_ENABLED = booleanPreferencesKey("parallax_enabled")
         val PARALLAX_MODE = stringPreferencesKey("parallax_mode")
         val HOME_HORIZONTAL_ANCHOR = floatPreferencesKey("home_horizontal_anchor")
         val PARALLAX_STRENGTH = floatPreferencesKey("parallax_strength")
+        val MATERIAL_YOU_ENABLED = booleanPreferencesKey("material_you_colors_enabled")
     }
 
     val settingsFlow: Flow<WallpaperSettings> = context.solarDataStore.data.map { prefs ->
-        val savedModeId = prefs[Keys.PARALLAX_MODE]
-        val resolvedMode = if (savedModeId != null) {
-            ParallaxMode.fromId(savedModeId)
-        } else {
-            val legacyEnabled = prefs[Keys.LEGACY_PARALLAX_ENABLED] ?: true
-            if (legacyEnabled) ParallaxMode.HOME_LEFT else ParallaxMode.OFF
-        }
+        val themes = SavedThemeSerializer.fromJson(prefs[Keys.SAVED_THEMES_JSON])
+        val rawActiveId = prefs[Keys.ACTIVE_THEME_ID]
+        val validActiveId = rawActiveId?.takeIf { id -> themes.any { it.id == id } }
 
         WallpaperSettings(
-            folderUri = prefs[Keys.FOLDER_URI],
-            folderDisplayName = prefs[Keys.FOLDER_NAME],
+            savedThemes = themes,
+            activeThemeId = validActiveId,
             latitude = prefs[Keys.LATITUDE] ?: 51.1657,
             longitude = prefs[Keys.LONGITUDE] ?: 10.4515,
-            locationLabel = prefs[Keys.LOCATION_LABEL] ?: "Mitteleuropa (Standard)",
+            locationSource = LocationSource.fromId(prefs[Keys.LOCATION_SOURCE]),
             autoLocationEnabled = prefs[Keys.AUTO_LOCATION_ENABLED] ?: false,
             autoLocationIntervalHours = prefs[Keys.AUTO_LOCATION_INTERVAL_HOURS] ?: 6L,
             lastAutoLocationCheckMs = prefs[Keys.LAST_AUTO_LOCATION_CHECK_MS] ?: 0L,
             mappingMode = SolarMappingMode.fromId(prefs[Keys.MAPPING_MODE]),
             crossfadeWidth = prefs[Keys.CROSSFADE_WIDTH] ?: 0.65f,
             phaseOffset = prefs[Keys.PHASE_OFFSET] ?: 0f,
-            parallaxMode = resolvedMode,
+            parallaxMode = ParallaxMode.fromId(prefs[Keys.PARALLAX_MODE]),
             homeHorizontalAnchor = prefs[Keys.HOME_HORIZONTAL_ANCHOR] ?: 0.5f,
-            parallaxStrength = prefs[Keys.PARALLAX_STRENGTH] ?: 0.6f
+            parallaxStrength = prefs[Keys.PARALLAX_STRENGTH] ?: 0.6f,
+            materialYouColorsEnabled = prefs[Keys.MATERIAL_YOU_ENABLED] ?: true
         )
     }
 
-    suspend fun setFolder(uri: String?, displayName: String?) {
+    suspend fun addThemeAndActivate(theme: SavedTheme) {
         context.solarDataStore.edit { prefs ->
-            if (uri == null) {
-                prefs.remove(Keys.FOLDER_URI)
-                prefs.remove(Keys.FOLDER_NAME)
+            val current = SavedThemeSerializer.fromJson(prefs[Keys.SAVED_THEMES_JSON]).toMutableList()
+            current.removeAll { it.id == theme.id }
+            if (current.size < SavedThemeSerializer.MAX_SAVED_THEMES) {
+                current.add(theme)
+                prefs[Keys.SAVED_THEMES_JSON] = SavedThemeSerializer.toJson(current)
+                prefs[Keys.ACTIVE_THEME_ID] = theme.id
+            }
+        }
+    }
+
+    suspend fun setActiveThemeId(themeId: String?) {
+        context.solarDataStore.edit { prefs ->
+            if (themeId == null) {
+                prefs.remove(Keys.ACTIVE_THEME_ID)
             } else {
-                prefs[Keys.FOLDER_URI] = uri
-                if (displayName != null) {
-                    prefs[Keys.FOLDER_NAME] = displayName
+                prefs[Keys.ACTIVE_THEME_ID] = themeId
+            }
+        }
+    }
+
+    suspend fun removeTheme(themeId: String) {
+        context.solarDataStore.edit { prefs ->
+            val current = SavedThemeSerializer.fromJson(prefs[Keys.SAVED_THEMES_JSON]).toMutableList()
+            current.removeAll { it.id == themeId }
+            prefs[Keys.SAVED_THEMES_JSON] = SavedThemeSerializer.toJson(current)
+            if (prefs[Keys.ACTIVE_THEME_ID] == themeId) {
+                val fallback = current.firstOrNull()?.id
+                if (fallback != null) {
+                    prefs[Keys.ACTIVE_THEME_ID] = fallback
+                } else {
+                    prefs.remove(Keys.ACTIVE_THEME_ID)
                 }
             }
         }
@@ -106,13 +131,13 @@ class SettingsRepository(private val context: Context) {
     suspend fun setLocation(
         latitude: Double,
         longitude: Double,
-        label: String,
+        source: LocationSource,
         checkedAtMs: Long? = null
     ) {
         context.solarDataStore.edit { prefs ->
             prefs[Keys.LATITUDE] = latitude.coerceIn(-89.9, 89.9)
             prefs[Keys.LONGITUDE] = longitude.coerceIn(-180.0, 180.0)
-            prefs[Keys.LOCATION_LABEL] = label
+            prefs[Keys.LOCATION_SOURCE] = source.id
             if (checkedAtMs != null) {
                 prefs[Keys.LAST_AUTO_LOCATION_CHECK_MS] = checkedAtMs
             }
@@ -158,7 +183,6 @@ class SettingsRepository(private val context: Context) {
     suspend fun setParallaxMode(mode: ParallaxMode) {
         context.solarDataStore.edit { prefs ->
             prefs[Keys.PARALLAX_MODE] = mode.id
-            prefs[Keys.LEGACY_PARALLAX_ENABLED] = (mode != ParallaxMode.OFF)
         }
     }
 
@@ -171,6 +195,12 @@ class SettingsRepository(private val context: Context) {
     suspend fun setParallaxStrength(strength: Float) {
         context.solarDataStore.edit { prefs ->
             prefs[Keys.PARALLAX_STRENGTH] = strength.coerceIn(0f, 1f)
+        }
+    }
+
+    suspend fun setMaterialYouColorsEnabled(enabled: Boolean) {
+        context.solarDataStore.edit { prefs ->
+            prefs[Keys.MATERIAL_YOU_ENABLED] = enabled
         }
     }
 }

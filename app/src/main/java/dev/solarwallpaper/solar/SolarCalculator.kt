@@ -11,22 +11,40 @@ import kotlin.math.floor
 import kotlin.math.sin
 import kotlin.math.tan
 
-enum class SolarMappingMode(val id: String, val label: String, val description: String) {
-    BALANCED(
-        id = "balanced",
-        label = "Ausgewogen",
-        description = "4 Anker gleichmäßig (Aufgang 0 %, Mittag 25 %, Untergang 50 %, Mitternacht 75 %) – ideal für 4er/8er-Serien."
-    ),
-    DAYLIGHT_FOCUSED(
-        id = "daylight_focused",
-        label = "Tageslicht-Fokus (macOS)",
-        description = "Mehr Bilder zwischen Dämmerung und Sonnenuntergang – ideal für 16er-macOS-Serien wie Mojave oder Catalina."
-    );
+enum class SolarMappingMode(val id: String) {
+    BALANCED("balanced"),
+    DAYLIGHT_FOCUSED("daylight_focused");
 
     companion object {
         fun fromId(id: String?): SolarMappingMode =
             entries.firstOrNull { it.id == id } ?: BALANCED
     }
+}
+
+enum class SolarPhaseKind {
+    DEEP_NIGHT,
+    ASTRONOMICAL_DAWN,
+    ASTRONOMICAL_DUSK,
+    BLUE_HOUR_MORNING,
+    BLUE_HOUR_EVENING,
+    DAWN,
+    DUSK,
+    SUNRISE_GOLDEN,
+    SUNSET_GOLDEN,
+    MORNING,
+    NOON,
+    AFTERNOON,
+    LATE_AFTERNOON
+}
+
+data class DdwPhaseCounts(
+    val sunrise: Int,
+    val day: Int,
+    val sunset: Int,
+    val night: Int
+) {
+    val total: Int get() = sunrise + day + sunset + night
+    val isValid: Boolean get() = total > 0 && sunrise >= 0 && day >= 0 && sunset >= 0 && night >= 0
 }
 
 data class SolarDaySummary(
@@ -45,7 +63,7 @@ data class SolarSnapshot(
     val elevationDeg: Double,
     val azimuthDeg: Double,
     val normalizedPhase: Double,
-    val phaseLabel: String,
+    val phaseKind: SolarPhaseKind,
     val daySummary: SolarDaySummary
 )
 
@@ -56,8 +74,8 @@ data class FrameBlendState(
 )
 
 /**
- * Vollständig offline arbeitende astronomische Sonnenstandsberechnung nach dem
- * NOAA Solar Calculation Algorithmus (ohne Internet, ohne API-Key).
+ * 100% offline NOAA solar calculation engine with seasonal daylight mapping
+ * and exact WinDynamicDesktop (.ddw) 4-phase mapping support.
  */
 object SolarCalculator {
 
@@ -103,7 +121,8 @@ object SolarCalculator {
         minuteOfDay: Double,
         zoneId: ZoneId = ZoneId.systemDefault(),
         mappingMode: SolarMappingMode = SolarMappingMode.BALANCED,
-        phaseOffset: Float = 0f
+        phaseOffset: Float = 0f,
+        ddwPhases: DdwPhaseCounts? = null
     ): SolarSnapshot {
         val clampedMinute = wrapMinutes(minuteOfDay)
         val tzOffsetHours = getTimezoneOffsetHours(date, clampedMinute, zoneId)
@@ -131,10 +150,14 @@ object SolarCalculator {
 
         val azimuthDeg = computeAzimuthDeg(latRad, declRad, zenithRad, hourAngleDeg)
 
-        val basePhase = computeNormalizedPhase(clampedMinute, daySummary, mappingMode)
+        val basePhase = if (ddwPhases != null && ddwPhases.isValid) {
+            computeDdwNormalizedPhase(clampedMinute, daySummary, ddwPhases)
+        } else {
+            computeNormalizedPhase(clampedMinute, daySummary, mappingMode)
+        }
         val shiftedPhase = wrapUnit(basePhase + phaseOffset.toDouble())
 
-        val label = describePhase(
+        val phaseKind = classifyPhase(
             elevationDeg = elevationDeg,
             minuteOfDay = clampedMinute,
             solarNoonMinutes = daySummary.solarNoonMinutes
@@ -145,7 +168,7 @@ object SolarCalculator {
             elevationDeg = elevationDeg,
             azimuthDeg = azimuthDeg,
             normalizedPhase = shiftedPhase,
-            phaseLabel = label,
+            phaseKind = phaseKind,
             daySummary = daySummary
         )
     }
@@ -155,6 +178,7 @@ object SolarCalculator {
         longitude: Double,
         mappingMode: SolarMappingMode,
         phaseOffset: Float,
+        ddwPhases: DdwPhaseCounts? = null,
         now: ZonedDateTime = ZonedDateTime.now()
     ): SolarSnapshot {
         val minuteOfDay = now.hour * 60.0 + now.minute + (now.second / 60.0)
@@ -165,7 +189,8 @@ object SolarCalculator {
             minuteOfDay = minuteOfDay,
             zoneId = now.zone,
             mappingMode = mappingMode,
-            phaseOffset = phaseOffset
+            phaseOffset = phaseOffset,
+            ddwPhases = ddwPhases
         )
     }
 
@@ -223,6 +248,48 @@ object SolarCalculator {
         return "${h}h ${m}m"
     }
 
+    /**
+     * Maps real solar twilight/day/night segments directly onto the WinDynamicDesktop
+     * (sunriseImageList, dayImageList, sunsetImageList, nightImageList) frame counts.
+     */
+    private fun computeDdwNormalizedPhase(
+        minuteOfDay: Double,
+        day: SolarDaySummary,
+        phases: DdwPhaseCounts
+    ): Double {
+        val total = phases.total.toDouble().coerceAtLeast(1.0)
+        val sunriseSpanPhase = phases.sunrise / total
+        val daySpanPhase = phases.day / total
+        val sunsetSpanPhase = phases.sunset / total
+
+        val sr = day.sunriseMinutes ?: wrapMinutes(day.solarNoonMinutes - 360.0)
+        val ss = day.sunsetMinutes ?: wrapMinutes(day.solarNoonMinutes + 360.0)
+        val dawn = day.civilDawnMinutes ?: wrapMinutes(sr - 35.0)
+        val dusk = day.civilDuskMinutes ?: wrapMinutes(ss + 35.0)
+
+        val dayLen = cyclicDelta(sr, ss).coerceAtLeast(60.0)
+        val goldenSpan = minOf(45.0, dayLen * 0.22)
+
+        val sunriseStart = if (phases.sunrise > 0) dawn else sr
+        val dayStart = if (phases.sunrise > 0) wrapMinutes(sr + goldenSpan) else sr
+        val sunsetStart = if (phases.sunset > 0) wrapMinutes(ss - goldenSpan) else ss
+        val nightStart = if (phases.sunset > 0) dusk else ss
+
+        val anchors = mutableListOf<Pair<Double, Double>>()
+        anchors.add(sunriseStart to 0.0)
+        if (phases.sunrise > 0) {
+            anchors.add(dayStart to sunriseSpanPhase)
+        }
+        if (phases.day > 0) {
+            anchors.add(sunsetStart to (sunriseSpanPhase + daySpanPhase))
+        }
+        if (phases.sunset > 0) {
+            anchors.add(nightStart to (sunriseSpanPhase + daySpanPhase + sunsetSpanPhase))
+        }
+
+        return interpolateCyclicAnchors(minuteOfDay, anchors)
+    }
+
     private fun computeNormalizedPhase(
         minuteOfDay: Double,
         day: SolarDaySummary,
@@ -269,7 +336,14 @@ object SolarCalculator {
                 }
             }
         }
+        return interpolateCyclicAnchors(minuteOfDay, anchors)
+    }
 
+    private fun interpolateCyclicAnchors(
+        minuteOfDay: Double,
+        anchors: List<Pair<Double, Double>>
+    ): Double {
+        if (anchors.isEmpty()) return 0.0
         val originTime = anchors.first().first
         val relAnchors = anchors.mapIndexed { index, (t, phase) ->
             val relT = if (index == 0) 0.0 else cyclicDelta(originTime, t)
@@ -395,20 +469,24 @@ object SolarCalculator {
         }
     }
 
-    private fun describePhase(
+    private fun classifyPhase(
         elevationDeg: Double,
         minuteOfDay: Double,
         solarNoonMinutes: Double
-    ): String {
+    ): SolarPhaseKind {
         val isMorning = cyclicDelta(wrapMinutes(solarNoonMinutes - 720.0), minuteOfDay) < 720.0
         return when {
-            elevationDeg < -18.0 -> "Tiefe Nacht"
-            elevationDeg < -12.0 -> if (isMorning) "Astron. Morgendämmerung" else "Astron. Abenddämmerung"
-            elevationDeg < -6.0 -> if (isMorning) "Blaue Stunde (Morgen)" else "Blaue Stunde (Abend)"
-            elevationDeg < -0.833 -> if (isMorning) "Morgendämmerung" else "Abenddämmerung"
-            elevationDeg < 6.0 -> if (isMorning) "Sonnenaufgang / Goldene Stunde" else "Sonnenuntergang / Goldene Stunde"
-            elevationDeg < 20.0 -> if (isMorning) "Vormittag" else "Später Nachmittag"
-            else -> if (kotlin.math.abs(minuteOfDay - solarNoonMinutes) < 75.0) "Mittag" else if (isMorning) "Vormittag" else "Nachmittag"
+            elevationDeg < -18.0 -> SolarPhaseKind.DEEP_NIGHT
+            elevationDeg < -12.0 -> if (isMorning) SolarPhaseKind.ASTRONOMICAL_DAWN else SolarPhaseKind.ASTRONOMICAL_DUSK
+            elevationDeg < -6.0 -> if (isMorning) SolarPhaseKind.BLUE_HOUR_MORNING else SolarPhaseKind.BLUE_HOUR_EVENING
+            elevationDeg < -0.833 -> if (isMorning) SolarPhaseKind.DAWN else SolarPhaseKind.DUSK
+            elevationDeg < 6.0 -> if (isMorning) SolarPhaseKind.SUNRISE_GOLDEN else SolarPhaseKind.SUNSET_GOLDEN
+            elevationDeg < 20.0 -> if (isMorning) SolarPhaseKind.MORNING else SolarPhaseKind.LATE_AFTERNOON
+            else -> when {
+                kotlin.math.abs(minuteOfDay - solarNoonMinutes) < 75.0 -> SolarPhaseKind.NOON
+                isMorning -> SolarPhaseKind.MORNING
+                else -> SolarPhaseKind.AFTERNOON
+            }
         }
     }
 

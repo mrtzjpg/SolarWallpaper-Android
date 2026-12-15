@@ -3,6 +3,7 @@ package dev.solarwallpaper.worker
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import dev.solarwallpaper.data.LocationSource
 import dev.solarwallpaper.data.SettingsRepository
 import dev.solarwallpaper.util.GeoMath
 import dev.solarwallpaper.util.LocationHelper
@@ -36,12 +37,11 @@ class LocationUpdateWorker(
             lon2 = coords.longitude
         )
 
-        val isDefaultFallback = settings.locationLabel == "Mitteleuropa (Standard)"
-        if (isDefaultFallback || distanceKm >= MIN_TRAVEL_DISTANCE_KM) {
+        if (settings.locationSource == LocationSource.DEFAULT || distanceKm >= MIN_TRAVEL_DISTANCE_KM) {
             repo.setLocation(
                 latitude = coords.latitude,
                 longitude = coords.longitude,
-                label = "Auto-Standort (Hintergrund)",
+                source = LocationSource.AUTO_BACKGROUND,
                 checkedAtMs = nowMs
             )
         } else {

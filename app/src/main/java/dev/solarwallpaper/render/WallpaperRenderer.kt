@@ -14,11 +14,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/**
- * Thread-sicherer Renderer für sowohl den Live-Wallpaper-Service als auch die 24h-Vorschau.
- * Unterstützt frei wählbaren Home-Bildausschnitt (z. B. Bildmitte auf linkem Homebildschirm),
- * konfigurierbare Parallax-Richtung/Stärke und sanftes Alpha-Crossfade.
- */
 object WallpaperRenderer {
 
     fun drawCrossfadedBitmaps(
@@ -61,8 +56,6 @@ object WallpaperRenderer {
 
         val baseScale = maxOf(vw / bw, vh / bh)
 
-        // Nur falls ein sehr schmales Hochformat-Bild kaum horizontalen Spielraum hat,
-        // bei aktivem Parallax dezent hineinzoomen. Breite/quadratische Bilder bleiben ungezoomt.
         val scale = if (parallaxConfig.mode != ParallaxMode.OFF && parallaxConfig.strength > 0.01f) {
             val minExtraWidthFactor = 1f + 0.16f * parallaxConfig.strength.coerceIn(0f, 1f)
             maxOf(baseScale, (vw * minExtraWidthFactor) / bw)
@@ -170,42 +163,9 @@ object WallpaperRenderer {
             canvas.drawCircle(moonX, moonY, moonRadius, moonPaint)
         }
 
-        drawMountainLayer(
-            canvas = canvas,
-            width = w,
-            height = h,
-            baseY = h * 0.64f,
-            amplitude = h * 0.09f,
-            freq1 = 1.9f,
-            freq2 = 4.3f,
-            phase = 0.6f,
-            parallaxShift = shiftX * 0.45f,
-            color = palette.mountainFar
-        )
-        drawMountainLayer(
-            canvas = canvas,
-            width = w,
-            height = h,
-            baseY = h * 0.73f,
-            amplitude = h * 0.085f,
-            freq1 = 2.4f,
-            freq2 = 5.1f,
-            phase = 2.1f,
-            parallaxShift = shiftX * 0.85f,
-            color = palette.mountainMid
-        )
-        drawMountainLayer(
-            canvas = canvas,
-            width = w,
-            height = h,
-            baseY = h * 0.83f,
-            amplitude = h * 0.065f,
-            freq1 = 1.6f,
-            freq2 = 3.8f,
-            phase = 4.0f,
-            parallaxShift = shiftX * 1.35f,
-            color = palette.mountainNear
-        )
+        drawMountainLayer(canvas, w, h, h * 0.64f, h * 0.09f, 1.9f, 4.3f, 0.6f, shiftX * 0.45f, palette.mountainFar)
+        drawMountainLayer(canvas, w, h, h * 0.73f, h * 0.085f, 2.4f, 5.1f, 2.1f, shiftX * 0.85f, palette.mountainMid)
+        drawMountainLayer(canvas, w, h, h * 0.83f, h * 0.065f, 1.6f, 3.8f, 4.0f, shiftX * 1.35f, palette.mountainNear)
     }
 
     private fun computeSunArcProgress(snapshot: SolarSnapshot): Float {
@@ -272,51 +232,11 @@ object WallpaperRenderer {
     )
 
     private val keyframes = listOf(
-        SkyPalette(
-            elevationAnchor = -18f,
-            skyTop = 0xFF070B1A.toInt(),
-            skyMid = 0xFF0E1730.toInt(),
-            skyHorizon = 0xFF1A2748.toInt(),
-            mountainFar = 0xFF131D36.toInt(),
-            mountainMid = 0xFF0D1426.toInt(),
-            mountainNear = 0xFF080C18.toInt()
-        ),
-        SkyPalette(
-            elevationAnchor = -6f,
-            skyTop = 0xFF121D42.toInt(),
-            skyMid = 0xFF33366B.toInt(),
-            skyHorizon = 0xFF8C5375.toInt(),
-            mountainFar = 0xFF3A355E.toInt(),
-            mountainMid = 0xFF232242.toInt(),
-            mountainNear = 0xFF131429.toInt()
-        ),
-        SkyPalette(
-            elevationAnchor = 0f,
-            skyTop = 0xFF2B4170.toInt(),
-            skyMid = 0xFF9F5B72.toInt(),
-            skyHorizon = 0xFFF39C6B.toInt(),
-            mountainFar = 0xFF6B4C6E.toInt(),
-            mountainMid = 0xFF423152.toInt(),
-            mountainNear = 0xFF231B33.toInt()
-        ),
-        SkyPalette(
-            elevationAnchor = 8f,
-            skyTop = 0xFF2E6BA8.toInt(),
-            skyMid = 0xFF7FA6C9.toInt(),
-            skyHorizon = 0xFFF7CE8B.toInt(),
-            mountainFar = 0xFF6E7D96.toInt(),
-            mountainMid = 0xFF475770.toInt(),
-            mountainNear = 0xFF29354A.toInt()
-        ),
-        SkyPalette(
-            elevationAnchor = 35f,
-            skyTop = 0xFF1D64B5.toInt(),
-            skyMid = 0xFF5FA5E3.toInt(),
-            skyHorizon = 0xFFBDE0F7.toInt(),
-            mountainFar = 0xFF6891B8.toInt(),
-            mountainMid = 0xFF3E658C.toInt(),
-            mountainNear = 0xFF213D5C.toInt()
-        )
+        SkyPalette(-18f, 0xFF070B1A.toInt(), 0xFF0E1730.toInt(), 0xFF1A2748.toInt(), 0xFF131D36.toInt(), 0xFF0D1426.toInt(), 0xFF080C18.toInt()),
+        SkyPalette(-6f, 0xFF121D42.toInt(), 0xFF33366B.toInt(), 0xFF8C5375.toInt(), 0xFF3A355E.toInt(), 0xFF232242.toInt(), 0xFF131429.toInt()),
+        SkyPalette(0f, 0xFF2B4170.toInt(), 0xFF9F5B72.toInt(), 0xFFF39C6B.toInt(), 0xFF6B4C6E.toInt(), 0xFF423152.toInt(), 0xFF231B33.toInt()),
+        SkyPalette(8f, 0xFF2E6BA8.toInt(), 0xFF7FA6C9.toInt(), 0xFFF7CE8B.toInt(), 0xFF6E7D96.toInt(), 0xFF475770.toInt(), 0xFF29354A.toInt()),
+        SkyPalette(35f, 0xFF1D64B5.toInt(), 0xFF5FA5E3.toInt(), 0xFFBDE0F7.toInt(), 0xFF6891B8.toInt(), 0xFF3E658C.toInt(), 0xFF213D5C.toInt())
     )
 
     private fun interpolatePalette(elevation: Float): SkyPalette {
@@ -327,8 +247,7 @@ object WallpaperRenderer {
             val a = keyframes[i]
             val b = keyframes[i + 1]
             if (elevation >= a.elevationAnchor && elevation <= b.elevationAnchor) {
-                val t = ((elevation - a.elevationAnchor) / (b.elevationAnchor - a.elevationAnchor))
-                    .coerceIn(0f, 1f)
+                val t = ((elevation - a.elevationAnchor) / (b.elevationAnchor - a.elevationAnchor)).coerceIn(0f, 1f)
                 return SkyPalette(
                     elevationAnchor = elevation,
                     skyTop = blendColor(a.skyTop, b.skyTop, t),
