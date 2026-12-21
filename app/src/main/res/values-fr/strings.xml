@@ -120,4 +120,20 @@
     <string name="phase_noon">Midi</string>
     <string name="phase_afternoon">Après-midi</string>
     <string name="phase_late_afternoon">Fin d\'après-midi</string>
+    <string name="nav_preview">Aperçu</string>
+    <string name="nav_themes">Thèmes</string>
+    <string name="nav_framing">Cadrage</string>
+    <string name="nav_location">Position</string>
+    <string name="badge_live">Direct</string>
+    <string name="badge_active">ACTIF</string>
+    <string name="badge_slots">%1$d / %2$d</string>
+    <string name="badge_parallax">Parallaxe</string>
+    <string name="badge_offline_noaa">NOAA hors ligne</string>
+    <string name="themes_installed_title">Thèmes installés</string>
+    <string name="themes_active_label">Thème actif</string>
+    <string name="themes_cache_hint">Les images 5K/6K sont optimisées une fois en cache WebP rapide.</string>
+    <string name="preview_sunrise_short">Lever</string>
+    <string name="preview_noon_short">Midi</string>
+    <string name="preview_sunset_short">Coucher</string>
+    <string name="framing_preview_badge">Accueil (%1$s)</string>
 </resources>

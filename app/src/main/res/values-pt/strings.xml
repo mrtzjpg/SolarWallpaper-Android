@@ -120,4 +120,20 @@
     <string name="phase_noon">Meio-dia</string>
     <string name="phase_afternoon">Tarde</string>
     <string name="phase_late_afternoon">Fim de tarde</string>
+    <string name="nav_preview">Prévia</string>
+    <string name="nav_themes">Temas</string>
+    <string name="nav_framing">Enquadro</string>
+    <string name="nav_location">Local</string>
+    <string name="badge_live">Ao vivo</string>
+    <string name="badge_active">ATIVO</string>
+    <string name="badge_slots">%1$d / %2$d</string>
+    <string name="badge_parallax">Paralaxe</string>
+    <string name="badge_offline_noaa">NOAA offline</string>
+    <string name="themes_installed_title">Temas instalados</string>
+    <string name="themes_active_label">Tema ativo</string>
+    <string name="themes_cache_hint">Imagens 5K/6K são otimizadas uma vez para cache WebP rápido.</string>
+    <string name="preview_sunrise_short">Nascer</string>
+    <string name="preview_noon_short">Meio-dia</string>
+    <string name="preview_sunset_short">Pôr do sol</string>
+    <string name="framing_preview_badge">Início (%1$s)</string>
 </resources>

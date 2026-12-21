@@ -120,4 +120,20 @@
     <string name="phase_noon">दोपहर</string>
     <string name="phase_afternoon">अपराह्न</string>
     <string name="phase_late_afternoon">देर दोपहर</string>
+    <string name="nav_preview">पूर्वावलोकन</string>
+    <string name="nav_themes">थीम</string>
+    <string name="nav_framing">फ़्रेमिंग</string>
+    <string name="nav_location">स्थान</string>
+    <string name="badge_live">लाइव</string>
+    <string name="badge_active">सक्रिय</string>
+    <string name="badge_slots">%1$d / %2$d</string>
+    <string name="badge_parallax">पैरालैक्स</string>
+    <string name="badge_offline_noaa">ऑफ़लाइन NOAA</string>
+    <string name="themes_installed_title">इंस्टॉल की गई थीम</string>
+    <string name="themes_active_label">सक्रिय थीम</string>
+    <string name="themes_cache_hint">5K/6K छवियों को एक बार तेज़ WebP कैश में अनुकूलित किया जाता है।</string>
+    <string name="preview_sunrise_short">सूर्योदय</string>
+    <string name="preview_noon_short">दोपहर</string>
+    <string name="preview_sunset_short">सूर्यास्त</string>
+    <string name="framing_preview_badge">होम (%1$s)</string>
 </resources>

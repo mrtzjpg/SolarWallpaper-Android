@@ -120,4 +120,20 @@
     <string name="phase_noon">الظهر</string>
     <string name="phase_afternoon">بعد الظهر</string>
     <string name="phase_late_afternoon">أواخر العصر</string>
+    <string name="nav_preview">معاينة</string>
+    <string name="nav_themes">السمات</string>
+    <string name="nav_framing">الإطار</string>
+    <string name="nav_location">الموقع</string>
+    <string name="badge_live">مباشر</string>
+    <string name="badge_active">نشط</string>
+    <string name="badge_slots">%1$d / %2$d</string>
+    <string name="badge_parallax">بارالاكس</string>
+    <string name="badge_offline_noaa">NOAA دون اتصال</string>
+    <string name="themes_installed_title">السمات المثبتة</string>
+    <string name="themes_active_label">السمة النشطة</string>
+    <string name="themes_cache_hint">تُحسَّن صور 5K/6K مرة واحدة في ذاكرة WebP سريعة.</string>
+    <string name="preview_sunrise_short">الشروق</string>
+    <string name="preview_noon_short">الظهر</string>
+    <string name="preview_sunset_short">الغروب</string>
+    <string name="framing_preview_badge">الرئيسية (%1$s)</string>
 </resources>

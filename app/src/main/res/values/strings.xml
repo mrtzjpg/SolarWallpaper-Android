@@ -120,4 +120,20 @@
     <string name="phase_noon">Noon</string>
     <string name="phase_afternoon">Afternoon</string>
     <string name="phase_late_afternoon">Late Afternoon</string>
+    <string name="nav_preview">Preview</string>
+    <string name="nav_themes">Themes</string>
+    <string name="nav_framing">Framing</string>
+    <string name="nav_location">Location</string>
+    <string name="badge_live">Live</string>
+    <string name="badge_active">ACTIVE</string>
+    <string name="badge_slots">%1$d / %2$d</string>
+    <string name="badge_parallax">Parallax</string>
+    <string name="badge_offline_noaa">Offline NOAA</string>
+    <string name="themes_installed_title">Installed Themes</string>
+    <string name="themes_active_label">Active Theme</string>
+    <string name="themes_cache_hint">High-res 5K/6K images are optimized once into fast WebP cache files.</string>
+    <string name="preview_sunrise_short">Sunrise</string>
+    <string name="preview_noon_short">Noon</string>
+    <string name="preview_sunset_short">Sunset</string>
+    <string name="framing_preview_badge">Home (%1$s)</string>
 </resources>

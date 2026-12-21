@@ -120,4 +120,20 @@
     <string name="phase_noon">正午</string>
     <string name="phase_afternoon">下午</string>
     <string name="phase_late_afternoon">傍晚前</string>
+    <string name="nav_preview">预览</string>
+    <string name="nav_themes">主题</string>
+    <string name="nav_framing">构图</string>
+    <string name="nav_location">位置</string>
+    <string name="badge_live">实时</string>
+    <string name="badge_active">当前</string>
+    <string name="badge_slots">%1$d / %2$d</string>
+    <string name="badge_parallax">视差</string>
+    <string name="badge_offline_noaa">离线 NOAA</string>
+    <string name="themes_installed_title">已安装主题</string>
+    <string name="themes_active_label">当前主题</string>
+    <string name="themes_cache_hint">高分辨率 5K/6K 图片会在导入时一次性优化为高速 WebP 缓存。</string>
+    <string name="preview_sunrise_short">日出</string>
+    <string name="preview_noon_short">正午</string>
+    <string name="preview_sunset_short">日落</string>
+    <string name="framing_preview_badge">主屏 (%1$s)</string>
 </resources>

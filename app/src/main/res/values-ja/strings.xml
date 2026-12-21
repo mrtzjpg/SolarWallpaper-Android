@@ -120,4 +120,20 @@
     <string name="phase_noon">正午</string>
     <string name="phase_afternoon">午後</string>
     <string name="phase_late_afternoon">夕方前</string>
+    <string name="nav_preview">プレビュー</string>
+    <string name="nav_themes">テーマ</string>
+    <string name="nav_framing">フレーミング</string>
+    <string name="nav_location">場所</string>
+    <string name="badge_live">ライブ</string>
+    <string name="badge_active">有効</string>
+    <string name="badge_slots">%1$d / %2$d</string>
+    <string name="badge_parallax">視差</string>
+    <string name="badge_offline_noaa">オフライン NOAA</string>
+    <string name="themes_installed_title">インストール済みテーマ</string>
+    <string name="themes_active_label">現在のテーマ</string>
+    <string name="themes_cache_hint">高解像度5K/6K画像は一度だけ高速WebPキャッシュへ最適化されます。</string>
+    <string name="preview_sunrise_short">日の出</string>
+    <string name="preview_noon_short">南中</string>
+    <string name="preview_sunset_short">日の入り</string>
+    <string name="framing_preview_badge">ホーム (%1$s)</string>
 </resources>

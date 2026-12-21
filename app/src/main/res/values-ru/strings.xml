@@ -120,4 +120,20 @@
     <string name="phase_noon">Полдень</string>
     <string name="phase_afternoon">День</string>
     <string name="phase_late_afternoon">Поздний день</string>
+    <string name="nav_preview">Обзор</string>
+    <string name="nav_themes">Темы</string>
+    <string name="nav_framing">Кадр</string>
+    <string name="nav_location">Локация</string>
+    <string name="badge_live">Эфир</string>
+    <string name="badge_active">АКТИВНА</string>
+    <string name="badge_slots">%1$d / %2$d</string>
+    <string name="badge_parallax">Параллакс</string>
+    <string name="badge_offline_noaa">Офлайн NOAA</string>
+    <string name="themes_installed_title">Установленные темы</string>
+    <string name="themes_active_label">Активная тема</string>
+    <string name="themes_cache_hint">Изображения 5K/6K один раз оптимизируются в быстрый кэш WebP.</string>
+    <string name="preview_sunrise_short">Рассвет</string>
+    <string name="preview_noon_short">Полдень</string>
+    <string name="preview_sunset_short">Закат</string>
+    <string name="framing_preview_badge">Дом (%1$s)</string>
 </resources>

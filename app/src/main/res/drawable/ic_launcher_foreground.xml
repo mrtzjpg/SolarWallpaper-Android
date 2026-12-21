@@ -1,19 +1,51 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Outer warm solar halo -->
     <path
-        android:fillColor="#44FFD166"
-        android:pathData="M54,48m-20,0a20,20 0,1 1,40 0a20,20 0,1 1,-40 0" />
+        android:fillColor="#36FFB75E"
+        android:pathData="M54,48m-27,0a27,27 0,1 1,54 0a27,27 0,1 1,-54 0" />
+    <!-- Inner luminous halo -->
     <path
-        android:fillColor="#FFD166"
-        android:pathData="M54,48m-12,0a12,12 0,1 1,24 0a12,12 0,1 1,-24 0" />
+        android:fillColor="#66FFE49E"
+        android:pathData="M54,48m-18,0a18,18 0,1 1,36 0a18,18 0,1 1,-36 0" />
+    <!-- Golden sun disc -->
+    <path android:pathData="M54,48m-12.5,0a12.5,12.5 0,1 1,25 0a12.5,12.5 0,1 1,-25 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="60.5"
+                android:startX="54"
+                android:startY="35.5"
+                android:type="linear">
+                <item android:color="#FFF8E2" android:offset="0.0" />
+                <item android:color="#FFD977" android:offset="0.52" />
+                <item android:color="#F7A748" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Far mountain ridge -->
     <path
-        android:fillColor="#2D3154"
-        android:pathData="M18,76 L42,50 L62,68 L76,56 L92,76 Z" />
+        android:fillColor="#3B325C"
+        android:pathData="M14,76 L29,60 L40,66 L50,53 L61,63 L72,55 L83,65 L94,59 L94,94 L14,94 Z" />
+    <!-- Subtle sunset crest highlight -->
     <path
-        android:fillColor="#16192C"
-        android:pathData="M14,82 L36,60 L54,74 L74,58 L94,82 Z" />
+        android:fillColor="#00000000"
+        android:pathData="M40,66 L50,53 L61,63 L72,55"
+        android:strokeColor="#99FFD28A"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.1" />
+    <!-- Mid mountain ridge -->
+    <path
+        android:fillColor="#262544"
+        android:pathData="M12,81 L28,65 L41,74 L54,61 L66,72 L79,63 L96,76 L96,96 L12,96 Z" />
+    <!-- Near mountain silhouette -->
+    <path
+        android:fillColor="#121426"
+        android:pathData="M10,87 L27,73 L41,82 L54,71 L68,81 L82,70 L98,83 L98,98 L10,98 Z" />
 </vector>

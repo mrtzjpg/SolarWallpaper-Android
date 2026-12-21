@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <clipPath id="squircle">
+      <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224"/>
+    </clipPath>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#141C38"/>
+      <stop offset="32%" stop-color="#282854"/>
+      <stop offset="56%" stop-color="#583B6E"/>
+      <stop offset="82%" stop-color="#B85C5E"/>
+      <stop offset="100%" stop-color="#E8845A"/>
+    </linearGradient>
+    <radialGradient id="sunHaloOuter" cx="50%" cy="46%" r="44%">
+      <stop offset="0%" stop-color="#FFE49E" stop-opacity="0.58"/>
+      <stop offset="38%" stop-color="#FFB75E" stop-opacity="0.28"/>
+      <stop offset="72%" stop-color="#E07A5F" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#E07A5F" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sunHaloInner" cx="50%" cy="46%" r="24%">
+      <stop offset="0%" stop-color="#FFF4D2" stop-opacity="0.88"/>
+      <stop offset="55%" stop-color="#FFD166" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#FFD166" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sunDisc" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFF8E2"/>
+      <stop offset="52%" stop-color="#FFD977"/>
+      <stop offset="100%" stop-color="#F7A748"/>
+    </linearGradient>
+    <linearGradient id="mtnFar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4A3B6A"/>
+      <stop offset="45%" stop-color="#2E2E52"/>
+      <stop offset="100%" stop-color="#1E1F3A"/>
+    </linearGradient>
+    <linearGradient id="mtnMid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2D2B4C"/>
+      <stop offset="100%" stop-color="#191B30"/>
+    </linearGradient>
+    <linearGradient id="mtnNear" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1A1C31"/>
+      <stop offset="100%" stop-color="#0C0E1B"/>
+    </linearGradient>
+    <linearGradient id="rimGlow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#F5A962" stop-opacity="0"/>
+      <stop offset="32%" stop-color="#FFD28A" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#FFE8B5" stop-opacity="0.72"/>
+      <stop offset="68%" stop-color="#FFD28A" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#F5A962" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="innerRim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="22%" stop-color="#FFD89E" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.25"/>
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#squircle)">
+    <!-- Sky background -->
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#sky)"/>
+
+    <!-- Subtle twilight stars -->
+    <g fill="#F4F6FF">
+      <circle cx="176" cy="148" r="3.2" opacity="0.62"/>
+      <circle cx="294" cy="112" r="2.2" opacity="0.48"/>
+      <circle cx="412" cy="176" r="2.6" opacity="0.42"/>
+      <circle cx="648" cy="128" r="3.0" opacity="0.58"/>
+      <circle cx="758" cy="166" r="2.1" opacity="0.44"/>
+      <circle cx="842" cy="118" r="3.4" opacity="0.68"/>
+      <circle cx="222" cy="252" r="2.0" opacity="0.34"/>
+      <circle cx="794" cy="264" r="2.3" opacity="0.36"/>
+      <circle cx="528" cy="96" r="2.0" opacity="0.45"/>
+      <circle cx="132" cy="228" r="2.4" opacity="0.40"/>
+      <circle cx="892" cy="224" r="1.9" opacity="0.38"/>
+    </g>
+
+    <!-- Atmospheric sun halos -->
+    <circle cx="512" cy="468" r="460" fill="url(#sunHaloOuter)"/>
+    <circle cx="512" cy="468" r="250" fill="url(#sunHaloInner)"/>
+
+    <!-- Subtle solar arc ring -->
+    <path d="M 188 612 A 340 340 0 0 1 836 612" fill="none" stroke="#FFE4B5" stroke-width="2.5" stroke-dasharray="6 10" opacity="0.24"/>
+
+    <!-- Sun disc -->
+    <circle cx="512" cy="468" r="134" fill="url(#sunDisc)"/>
+
+    <!-- Atmospheric haze band at horizon -->
+    <rect x="0" y="500" width="1024" height="240" fill="url(#sunHaloOuter)" opacity="0.45"/>
+
+    <!-- Far mountain ridge (from original app icon geometry, refined) -->
+    <path d="M -20 740 L 145 588 L 280 652 L 422 496 L 566 614 L 718 518 L 866 636 L 1044 552 L 1044 1044 L -20 1044 Z" fill="url(#mtnFar)"/>
+    <!-- Warm sunset rim light on far ridge crest -->
+    <path d="M 280 652 L 422 496 L 566 614 L 718 518 L 820 598" fill="none" stroke="url(#rimGlow)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Mid mountain ridge -->
+    <path d="M -20 784 L 182 624 L 336 720 L 494 584 L 642 702 L 792 598 L 938 710 L 1044 654 L 1044 1044 L -20 1044 Z" fill="url(#mtnMid)"/>
+    <path d="M 336 720 L 494 584 L 642 702" fill="none" stroke="#FFD699" stroke-width="3" opacity="0.32" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Near mountain silhouette -->
+    <path d="M -20 848 L 156 710 L 318 812 L 472 698 L 626 804 L 794 676 L 948 796 L 1044 742 L 1044 1044 L -20 1044 Z" fill="url(#mtnNear)"/>
+
+    <!-- Subtle inner border for polished icon depth -->
+    <rect x="2" y="2" width="1020" height="1020" rx="222" ry="222" fill="none" stroke="url(#innerRim)" stroke-width="4"/>
+  </g>
+</svg>
