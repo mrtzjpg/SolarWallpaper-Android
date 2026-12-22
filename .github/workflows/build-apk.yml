@@ -44,12 +44,20 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+          CLEAN_B64="$(printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n\t ')"
+          CLEAN_STORE_PW="$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n\t ')"
+          CLEAN_ALIAS="$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n\t ')"
+          CLEAN_KEY_PW="$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n\t ')"
+          if [ -n "$CLEAN_B64" ] && [ -n "$CLEAN_STORE_PW" ] && [ -n "$CLEAN_ALIAS" ] && [ -n "$CLEAN_KEY_PW" ]; then
             echo "Signierte Release-APK wird gebaut..."
             KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
             trap 'rm -f "$KEYSTORE_PATH"' EXIT
-            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
-            KEYSTORE_PATH="$KEYSTORE_PATH" gradle assembleRelease --stacktrace
+            printf '%s' "$CLEAN_B64" | base64 --decode > "$KEYSTORE_PATH"
+            KEYSTORE_PATH="$KEYSTORE_PATH" \
+            KEYSTORE_PASSWORD="$CLEAN_STORE_PW" \
+            KEY_ALIAS="$CLEAN_ALIAS" \
+            KEY_PASSWORD="$CLEAN_KEY_PW" \
+            gradle assembleRelease --stacktrace
             cp app/build/outputs/apk/release/app-release.apk SolarWallpaper-release.apk
             echo "apk_file=SolarWallpaper-release.apk" >> "$GITHUB_OUTPUT"
             echo "build_kind=release" >> "$GITHUB_OUTPUT"

@@ -14,8 +14,10 @@ val keystoreProps = Properties().apply {
 }
 
 fun signingProp(envKey: String, propKey: String): String? =
-    System.getenv(envKey)?.takeIf { it.isNotBlank() }
-        ?: keystoreProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+    (System.getenv(envKey) ?: keystoreProps.getProperty(propKey))
+        ?.replace("\uFEFF", "")
+        ?.trim()
+        ?.takeIf { it.isNotBlank() }
 
 val releaseStorePath = signingProp("KEYSTORE_PATH", "storeFile")
 val releaseStorePassword = signingProp("KEYSTORE_PASSWORD", "storePassword")
