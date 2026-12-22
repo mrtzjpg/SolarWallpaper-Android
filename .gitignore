@@ -1,0 +1,22 @@
+# Keystores & signing credentials (NEVER commit these!)
+*.jks
+*.keystore
+*.p12
+keystore.properties
+KEYSTORE_BASE64.txt
+GITHUB_SECRETS.txt
+
+# Android / Gradle build outputs & local config
+local.properties
+.gradle/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+
+# IDE & OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

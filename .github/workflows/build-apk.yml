@@ -36,32 +36,55 @@ jobs:
       - name: Unit-Tests (Sonnenstand & Sortierung) ausführen
         run: gradle testDebugUnitTest --stacktrace
 
-      - name: Installierbare Debug-APK bauen
-        run: gradle assembleDebug --stacktrace
-
-      - name: APK umbenennen
-        run: cp app/build/outputs/apk/debug/app-debug.apk SolarWallpaper-debug.apk
+      - name: APK bauen (signiertes Release bei Secrets, sonst Debug)
+        id: build_apk
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Signierte Release-APK wird gebaut..."
+            KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+            trap 'rm -f "$KEYSTORE_PATH"' EXIT
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
+            KEYSTORE_PATH="$KEYSTORE_PATH" gradle assembleRelease --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk SolarWallpaper-release.apk
+            echo "apk_file=SolarWallpaper-release.apk" >> "$GITHUB_OUTPUT"
+            echo "build_kind=release" >> "$GITHUB_OUTPUT"
+          else
+            echo "Hinweis: Signing-Secrets fehlen — baue Debug-APK als Fallback."
+            gradle assembleDebug --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk SolarWallpaper-debug.apk
+            echo "apk_file=SolarWallpaper-debug.apk" >> "$GITHUB_OUTPUT"
+            echo "build_kind=debug" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: APK als Download-Artifact hochladen
         uses: actions/upload-artifact@v4
         with:
           name: SolarWallpaper-APK
-          path: SolarWallpaper-debug.apk
+          path: ${{ steps.build_apk.outputs.apk_file }}
           retention-days: 30
 
-      - name: GitHub Release erstellen (bei v*-Tag)
+      - name: GitHub Release erstellen / aktualisieren (bei v*-Tag)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          cp app/build/outputs/apk/debug/app-debug.apk "SolarWallpaper-${TAG}.apk"
-          if [ -f "docs/RELEASE_NOTES_${TAG}.md" ]; then
-            gh release create "$TAG" "SolarWallpaper-${TAG}.apk" \
+          SRC_APK="${{ steps.build_apk.outputs.apk_file }}"
+          REL_APK="SolarWallpaper-${TAG}.apk"
+          cp "$SRC_APK" "$REL_APK"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$REL_APK" --clobber
+          elif [ -f "docs/RELEASE_NOTES_${TAG}.md" ]; then
+            gh release create "$TAG" "$REL_APK" \
               --title "SolarWallpaper $TAG" \
               --notes-file "docs/RELEASE_NOTES_${TAG}.md"
           else
-            gh release create "$TAG" "SolarWallpaper-${TAG}.apk" \
+            gh release create "$TAG" "$REL_APK" \
               --title "SolarWallpaper $TAG" \
               --generate-notes
           fi
