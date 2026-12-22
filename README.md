@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/mrtzjpg/SolarWallpaper-Android/releases">
-    <img src="https://img.shields.io/badge/release-v1.3.0-FFD580?style=flat-square&labelColor=11131A" alt="Release v1.3.0" />
+    <img src="https://img.shields.io/badge/release-v1.3.1-FFD580?style=flat-square&labelColor=11131A" alt="Release v1.3.1" />
   </a>
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?style=flat-square&labelColor=11131A&logo=android&logoColor=white" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-7F52FF?style=flat-square&labelColor=11131A&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
